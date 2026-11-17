@@ -139,7 +139,7 @@
                 @endif
             </section>
 
-            @if ($ticket->status === 'failed')
+            @if (in_array($ticket->status, ['replacement', 'failed'], true))
                 <section class="rqd-card">
                     <h2 class="rqd-card-title">Failure report</h2>
                     <dl class="rqd-rows">

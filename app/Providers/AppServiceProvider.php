@@ -20,6 +20,7 @@ use App\Policies\FacilityPolicy;
 use App\Services\AuditLogService;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
@@ -40,6 +41,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        TrustProxies::at(config('app.trusted_proxies'));
+
         Gate::policy(Facility::class, FacilityPolicy::class);
 
         foreach ([

@@ -88,6 +88,9 @@
                                     </time>
                                 </div>
                                 <p class="notif-message">{{ \Illuminate\Support\Str::limit($notification->message, 200) }}</p>
+                                @if ($notification->type === 'payment_receipt_uploaded' && !empty($notification->data['submission_id']))
+                                    <a class="notif-mark" href="{{ route('admin.forms.facilities.show', $notification->data['submission_id']) }}">View request</a>
+                                @endif
                                 @unless ($notification->is_read)
                                     <div class="notif-actions">
                                         <span class="notif-new">New</span>

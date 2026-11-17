@@ -79,7 +79,7 @@ class FormSubmission extends Model
 
     public function isCancellableOnAccountDeactivation(Carbon $at): bool
     {
-        if (in_array($this->status, ['cancelled', 'disapproved', 'completed', 'failed'], true)) {
+        if (in_array($this->status, ['cancelled', 'disapproved', 'reservation_denied', 'completed', 'failed'], true)) {
             return false;
         }
 
@@ -135,7 +135,7 @@ class FormSubmission extends Model
 
     /** Staff wording for each guest payment step; the public tracker words the same steps for the guest. */
     public const PAYMENT_LABELS = [
-        'pending_payment'  => 'Awaiting GSU payment confirmation',
+        'pending_payment'  => 'Awaiting guest payment receipt',
         'payment_uploaded' => 'Receipt to verify',
         'payment_verified' => 'Payment verified',
     ];
@@ -256,8 +256,16 @@ class FormSubmission extends Model
             'approved'        => ['Approved',               'is-good', 'GSU approved your request. It will appear on the calendar once reserved.'],
             'reserved'        => ['Reserved',               'is-good', 'Your venue is reserved and on the calendar.'],
             'disapproved'     => ['Disapproved',            'is-bad',  'GSU did not approve this request.'],
+            'reservation_denied' => ['Not reserved',         'is-bad',  'Your request was approved, but GSU could not reserve it.'],
             'cancelled'       => ['Cancelled',              'is-muted', 'This request was cancelled.'],
         ];
+        if ($this->status === 'disapproved') {
+            $statusMeta['disapproved'][2] = $p['disapproval_reason'] ?? $statusMeta['disapproved'][2];
+        } elseif ($this->status === 'reservation_denied') {
+            $statusMeta['reservation_denied'][2] = $p['reservation_denial_reason'] ?? $statusMeta['reservation_denied'][2];
+        } elseif ($this->status === 'reserved' && ! empty($p['reservation_notes'])) {
+            $statusMeta['reserved'][2] .= ' ' . $p['reservation_notes'];
+        }
         [$statusLabel, $statusTone, $statusNote] = $statusMeta[$this->status] ?? [ucfirst(str_replace('_', ' ', (string) $this->status)), 'is-muted', ''];
 
         $parse = function ($d) { try { return $d ? Carbon::parse($d) : null; } catch (\Throwable $e) { return null; } };

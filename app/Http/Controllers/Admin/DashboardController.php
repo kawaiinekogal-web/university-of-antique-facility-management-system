@@ -26,10 +26,28 @@ class DashboardController extends Controller
         if ($showFacilities) {
             $facilitiesStats = [
                 'pending' => FormSubmission::where('type', 'facilities_utilization')->where('status', 'pending')->count(),
-                'pending_payment' => FormSubmission::where('type', 'facilities_utilization')->where('status', 'pending_payment')->count(),
-                'approved' => FormSubmission::where('type', 'facilities_utilization')->where('status', 'approved')->count(),
+                'pending_payment' => FormSubmission::where('type', 'facilities_utilization')
+                    ->where(function ($query) {
+                        $query->where('status', 'pending_payment')
+                            ->orWhere(function ($query) {
+                                $query->where('status', 'approved')
+                                    ->where('requester_type', 'guest')
+                                    ->whereIn('payment_status', ['pending_payment', 'payment_uploaded']);
+                            });
+                    })
+                    ->count(),
+                'approved' => FormSubmission::where('type', 'facilities_utilization')
+                    ->where('status', 'approved')
+                    ->where(function ($query) {
+                        $query->where('requester_type', '!=', 'guest')
+                            ->orWhereNull('requester_type')
+                            ->orWhereNotIn('payment_status', ['pending_payment', 'payment_uploaded'])
+                            ->orWhereNull('payment_status');
+                    })
+                    ->count(),
                 'reserved' => FormSubmission::where('type', 'facilities_utilization')->where('status', 'reserved')->count(),
                 'disapproved' => FormSubmission::where('type', 'facilities_utilization')->where('status', 'disapproved')->count(),
+                'reservation_denied' => FormSubmission::where('type', 'facilities_utilization')->where('status', 'reservation_denied')->count(),
             ];
             $facilitiesStats['total'] = array_sum($facilitiesStats);
 

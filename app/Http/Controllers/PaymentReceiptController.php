@@ -13,7 +13,19 @@ class PaymentReceiptController extends Controller
         $this->authorizeDownload($submission);
         abort_unless($submission->payment_attachment, 404);
 
-        return $this->download($submission->payment_attachment, 'payment_attachments/');
+        return $this->respond($submission->payment_attachment, 'payment_attachments/', 'inline');
+    }
+
+    public function showFromTracker(FormSubmission $submission): StreamedResponse
+    {
+        abort_unless(
+            $submission->type === 'facilities_utilization'
+                && $submission->requester_type === 'guest'
+                && $submission->payment_attachment,
+            404
+        );
+
+        return $this->respond($submission->payment_attachment, 'payment_attachments/', 'inline');
     }
 
     public function attachment(FormSubmission $submission, int $index): StreamedResponse
@@ -23,7 +35,7 @@ class PaymentReceiptController extends Controller
         $path = $submission->payload['attachments'][$index] ?? null;
         abort_unless(is_string($path), 404);
 
-        return $this->download($path, 'attachments/');
+        return $this->respond($path, 'attachments/');
     }
 
     private function authorizeDownload(FormSubmission $submission): void
@@ -39,7 +51,7 @@ class PaymentReceiptController extends Controller
         abort_unless($isAdmin || $isRequester || $isPublicRequester, 404);
     }
 
-    private function download(string $path, string $legacyPrefix): StreamedResponse
+    private function respond(string $path, string $legacyPrefix, string $disposition = 'attachment'): StreamedResponse
     {
         $disk = Storage::disk('payment_receipts');
 
@@ -50,11 +62,11 @@ class PaymentReceiptController extends Controller
 
         abort_unless($disk->exists($path), 404);
 
-        return $disk->download($path, basename($path), [
+        return $disk->response($path, basename($path), [
             'Cache-Control' => 'private, no-store, max-age=0',
             'Content-Security-Policy' => 'sandbox',
             'Referrer-Policy' => 'no-referrer',
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+        ], $disposition);
     }
 }

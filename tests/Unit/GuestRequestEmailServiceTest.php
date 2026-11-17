@@ -45,4 +45,20 @@ class GuestRequestEmailServiceTest extends TestCase
 
         Mail::assertNothingSent();
     }
+
+    public function test_guest_emails_distinguish_approval_from_reservation_and_explain_denial(): void
+    {
+        $approved = new GuestRequestStatusUpdate('Taylor Dela Cruz', 'FM-2026-00042', 'Dela Cruz', 'approved');
+        $this->assertStringContainsString('not reserved yet', $approved->render());
+
+        $denied = new GuestRequestStatusUpdate(
+            'Taylor Dela Cruz',
+            'FM-2026-00042',
+            'Dela Cruz',
+            'reservation_denied',
+            ['reason' => 'The venue became unavailable.']
+        );
+        $this->assertStringContainsString('could not reserve it', $denied->render());
+        $this->assertStringContainsString('The venue became unavailable.', $denied->render());
+    }
 }

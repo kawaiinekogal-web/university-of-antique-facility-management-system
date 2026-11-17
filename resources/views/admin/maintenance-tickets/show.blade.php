@@ -153,14 +153,14 @@
                 </div>
 
                 <fieldset class="mtd-failure-fields">
-                    <legend class="pk-label">Failure report <span class="u-optional">(required when status is Failed)</span></legend>
+                    <legend class="pk-label">Failure report <span class="u-optional">(required when status is Replacement)</span></legend>
                     <div class="pk-field">
                         <label for="failure_reason" class="pk-label">Why could it not be fixed?</label>
-                        <textarea id="failure_reason" name="failure_reason" rows="3" maxlength="5000" class="pk-input">{{ old('failure_reason', $ticket->failure_reason) }}</textarea>
+                        <textarea id="failure_reason" name="failure_reason" rows="3" maxlength="5000" class="pk-input" @required($isReplacement)>{{ old('failure_reason', $ticket->failure_reason) }}</textarea>
                     </div>
                     <div class="pk-field">
                         <label for="resolution_action" class="pk-label">Action taken / feedback</label>
-                        <textarea id="resolution_action" name="resolution_action" rows="3" maxlength="5000" class="pk-input">{{ old('resolution_action', $ticket->resolution_action) }}</textarea>
+                        <textarea id="resolution_action" name="resolution_action" rows="3" maxlength="5000" class="pk-input" @required($isReplacement)>{{ old('resolution_action', $ticket->resolution_action) }}</textarea>
                     </div>
                     <div class="pk-field">
                         <label for="replacement_recommendation" class="pk-label">Replacement recommendation</label>
@@ -195,12 +195,16 @@
         const status = document.getElementById('status');
         const box = document.getElementById('admin_remarks');
         if (!status || !box) return;
+        const failureReason = document.getElementById('failure_reason');
+        const resolutionAction = document.getElementById('resolution_action');
         const label = document.querySelector('[data-remarks-label]');
         const req = document.querySelector('[data-remarks-req]');
         const help = document.querySelector('[data-remarks-help]');
         status.addEventListener('change', function () {
             const on = status.value === 'replacement';
             box.required = on;
+            if (failureReason) failureReason.required = on;
+            if (resolutionAction) resolutionAction.required = on;
             req.hidden = !on;
             label.textContent = on ? 'Reason for replacement' : 'Update for sender';
             box.placeholder = on ? 'e.g. The compressor is burnt out and the unit is past repair; a new aircon unit is needed.' : 'e.g. Technician scheduled for Monday morning.';

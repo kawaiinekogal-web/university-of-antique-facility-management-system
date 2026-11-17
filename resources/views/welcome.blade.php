@@ -260,26 +260,18 @@ document.addEventListener('DOMContentLoaded', function () {
       <ol class="ua-tr-steps" id="ua-tr-steps" aria-label="Request progress" hidden></ol>
       <dl class="ua-tr-details" id="ua-tr-details"></dl>
       <div class="ua-tr-documents" id="ua-tr-documents" hidden>
-        <a class="ua-tr-primary" id="ua-tr-pdf" href="#" hidden>Download approved booking details</a>
+        <a class="ua-tr-primary" id="ua-tr-pdf" href="#" hidden>Download approved request form</a>
+        <a class="ua-tr-primary" id="ua-tr-receipt" href="#" target="_blank" rel="noopener" hidden>View submitted payment receipt</a>
         <form id="ua-tr-payment-form" method="post" enctype="multipart/form-data" hidden>
           <input type="hidden" name="_token" value="{{ csrf_token() }}">
           <div class="ua-tr-pay-head">
             <p class="ua-tr-pay-title">Upload your payment receipt</p>
-            <p class="ua-tr-hint" id="ua-tr-pay-intro"></p>
+            <p class="ua-tr-hint" id="ua-tr-pay-intro">After paying at the cashier, upload the receipt image or PDF for GSU to verify.</p>
           </div>
           <div class="ua-tr-field">
-            <label for="ua-tr-payment-file">Receipt file</label>
+            <label for="ua-tr-payment-file">Cashier receipt image or PDF</label>
             <input type="file" id="ua-tr-payment-file" name="payment_attachment" accept=".jpg,.jpeg,.png,.pdf" required aria-describedby="ua-tr-payment-file-hint">
             <span class="ua-tr-hint" id="ua-tr-payment-file-hint">JPG, PNG or PDF, up to 10 MB</span>
-          </div>
-          <div class="ua-tr-field">
-            <label for="ua-tr-payment-method">Payment method</label>
-            <select id="ua-tr-payment-method" name="payment_method">
-              <option value="">Select method</option>
-              <option value="online">Online payment</option>
-              <option value="bank_transfer">Bank transfer</option>
-              <option value="cashier">Cashier</option>
-            </select>
           </div>
           <div class="ua-tr-row">
             <div class="ua-tr-field">
@@ -338,10 +330,11 @@ document.addEventListener('DOMContentLoaded', function () {
       hint: 'Enter the tracking code and the exact last name provided for tracking.',
       states: {
         pending:     { title: 'Waiting for review', label: 'Pending', tone: '#B45309', bg: '#FFFBEB', icon: 'clock', msg: 'Your request was received and is waiting for GSU review.' },
-        pending_payment: { title: 'Payment being confirmed', label: 'Pending payment', tone: '#B45309', bg: '#FFFBEB', icon: 'clock', msg: 'Your request is approved. Inquire with GSU to arrange and confirm cashier payment.' },
-        reserved:    { title: 'Request approved', label: 'Approved', tone: '#047857', bg: '#ECFDF5', icon: 'check', msg: 'GSU approved your request. Inquire with GSU to arrange and confirm cashier payment.' },
+        pending_payment: { title: 'Payment being confirmed', label: 'Pending payment', tone: '#B45309', bg: '#FFFBEB', icon: 'clock', msg: 'Your request is awaiting payment review.' },
+        reserved:    { title: 'Reservation confirmed', label: 'Reserved', tone: '#047857', bg: '#ECFDF5', icon: 'check', msg: 'GSU confirmed your reservation.' },
         disapproved: { title: 'Request not approved', label: 'Disapproved', tone: '#B91C1C', bg: '#FEF2F2', icon: 'x', msg: 'GSU did not approve this request. Sign in to your portal for details, or contact the GSU office.' },
-        approved:    { title: 'Request approved', label: 'Approved', tone: '#047857', bg: '#ECFDF5', icon: 'check', msg: 'GSU approved your request. Inquire with GSU to arrange and confirm cashier payment.' },
+        reservation_denied: { title: 'Not reserved', label: 'Not reserved', tone: '#B91C1C', bg: '#FEF2F2', icon: 'x', msg: 'Your request was approved, but GSU could not reserve it.' },
+        approved:    { title: 'Request approved', label: 'Approved · not reserved', tone: '#047857', bg: '#ECFDF5', icon: 'check', msg: 'Your request is approved but not reserved yet. Upload your cashier payment receipt using this tracker.' },
         ongoing:     { title: 'In progress', label: 'Ongoing', tone: '#1D4ED8', bg: '#EFF6FF', icon: 'play', msg: 'Your request is approved and being processed for your schedule.' },
         rescheduled: { title: 'Moved to a new schedule', label: 'Rescheduled', tone: '#4338CA', bg: '#EEF2FF', icon: 'swap', msg: 'Your booking was moved to a new date or time. Check the details below.' },
         cancelled:   { title: 'Request cancelled', label: 'Cancelled', tone: '#475569', bg: '#F1F5F9', icon: 'x', msg: 'This request was cancelled. Submit a new request if you still need the venue.' }
@@ -391,23 +384,27 @@ document.addEventListener('DOMContentLoaded', function () {
     $('ua-tr-pill').hidden = !isStatus;
     let message = s.msg;
     const approvedStatus = ['approved', 'reserved', 'rescheduled'].includes(result.status);
-    if (kind === 'FM' && approvedStatus && result.payment_status === 'pending_payment') {
-      message = 'Your request is approved. Please inquire with the GSU office to arrange and confirm payment.';
+    if (kind === 'FM' && result.status === 'approved' && result.payment_status === 'pending_payment') {
+      message = 'Your request is approved but not reserved. Upload your cashier payment receipt using this tracker.';
     } else if (kind === 'FM' && approvedStatus && result.payment_status === 'payment_uploaded') {
-      message = 'Your request is approved. GSU is confirming your cashier payment.';
+      message = 'Your request is approved but not reserved. GSU received your cashier receipt and is verifying it.';
     } else if (kind === 'FM' && approvedStatus && result.payment_status === 'payment_verified') {
-      message = 'Your request and payment are confirmed. Download your approved booking details below.';
+      message = result.status === 'reserved'
+        ? 'Your payment is verified and your reservation is confirmed.'
+        : 'Your payment is verified. GSU will email you after making the reservation decision.';
     }
     $('ua-tr-msg').textContent = message;
     const steps = $('ua-tr-steps');
-    const current = { pending_payment: 2, payment_uploaded: 2, payment_verified: 4 }[result.payment_status];
+    const current = result.status === 'reserved'
+      ? 4
+      : { pending_payment: 2, payment_uploaded: 2, payment_verified: 3 }[result.payment_status];
     steps.hidden = !(celebrate && current);
     if (!steps.hidden) {
-      steps.innerHTML = ['Submitted', 'Approved', result.payment_status === 'payment_uploaded' ? 'Verifying payment' : 'Payment', 'Confirmed']
+      steps.innerHTML = ['Submitted', 'Approved', result.payment_status === 'payment_uploaded' ? 'Verifying payment' : 'Payment', 'Reserved']
         .map((label, i) => '<li class="' + (i < current ? 'is-done' : i === current ? 'is-now' : '') + '"' + (i === current ? ' aria-current="step"' : '') + '><span></span>' + label + '</li>')
         .join('');
     }
-    const paymentLabels = { not_required: 'Not required', pending_payment: 'Awaiting GSU payment confirmation', payment_uploaded: 'Payment being confirmed', payment_verified: 'Payment verified' };
+    const paymentLabels = { not_required: 'Not required', pending_payment: 'Awaiting cashier receipt', payment_uploaded: 'Payment being confirmed', payment_verified: 'Payment verified' };
     const peso = n => '₱ ' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     // Same venue total as the approved PDF; "Amount due" only while the receipt is still owed
     const amountRow = kind === 'FM' && result.amount_due != null
@@ -421,8 +418,9 @@ document.addEventListener('DOMContentLoaded', function () {
           ['Date', result.date],
           ['Time', result.time],
           ...(kind === 'FM' && result.payment_status ? [['Payment', paymentLabels[result.payment_status] || result.payment_status.replaceAll('_', ' ')]] : []),
-          ...amountRow
-        ]).filter(r => r[1]);
+          ...amountRow,
+          ...(kind === 'FM' && result.status_note ? [['GSU note', result.status_note]] : [])
+            ]).filter(r => r[1]);
     dialog.querySelectorAll('.ua-tr-actions [data-kind]').forEach(el => { el.hidden = el.dataset.kind !== kind; });
     const dl = $('ua-tr-details');
     dl.innerHTML = '';
@@ -435,15 +433,19 @@ document.addEventListener('DOMContentLoaded', function () {
     dl.hidden = rows.length === 0;
     const documents = $('ua-tr-documents');
     const pdf = $('ua-tr-pdf');
+    const receipt = $('ua-tr-receipt');
     const paymentForm = $('ua-tr-payment-form');
     const paymentMessage = $('ua-tr-payment-message');
     pdf.hidden = !(kind === 'FM' && result.can_download_pdf && result.pdf_url);
     if (!pdf.hidden) pdf.href = result.pdf_url;
-    // Keep the legacy upload flow in the markup and API for existing records, but
-    // guests now pay at the cashier and confirm payment with GSU in person.
-    paymentForm.hidden = true;
+    receipt.hidden = !(kind === 'FM' && result.payment_receipt_url);
+    if (!receipt.hidden) receipt.href = result.payment_receipt_url;
+    paymentForm.reset();
+    paymentForm.action = result.payment_upload_url || '';
+    paymentForm.hidden = !(kind === 'FM' && result.can_upload_payment && result.payment_upload_url);
     paymentMessage.hidden = true;
-    documents.hidden = pdf.hidden;
+    paymentMessage.textContent = '';
+    documents.hidden = pdf.hidden && receipt.hidden && paymentForm.hidden;
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0; // autofocus on the bottom button would otherwise scroll the header out of view
   };
@@ -464,6 +466,14 @@ document.addEventListener('DOMContentLoaded', function () {
       paymentForm.hidden = true;
       message.textContent = data.message;
       message.hidden = false;
+      const paymentRow = [...$('ua-tr-details').children].find(row => row.querySelector('dt')?.textContent === 'Payment');
+      if (paymentRow) paymentRow.querySelector('dd').textContent = 'Payment being confirmed';
+      if (data.payment_receipt_url) {
+        const receipt = $('ua-tr-receipt');
+        receipt.href = data.payment_receipt_url;
+        receipt.hidden = false;
+        $('ua-tr-documents').hidden = false;
+      }
     }).catch(error => {
       message.textContent = error.message;
       message.hidden = false;

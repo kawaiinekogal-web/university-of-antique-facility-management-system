@@ -12,6 +12,7 @@
         'approved'        => ['Approved',               'is-good'],
         'reserved'        => ['Reserved',               'is-info'],
         'disapproved'     => ['Disapproved',            'is-bad'],
+        'reservation_denied' => ['Not reserved',         'is-bad'],
         'cancelled'       => ['Cancelled',              'is-neutral'],
     ];
     [$statusLabel, $statusTone] = $statusMeta[$submission->status] ?? [ucfirst(str_replace('_', ' ', (string) $submission->status)), 'is-neutral'];
@@ -40,6 +41,8 @@
 
     $canDecide  = $submission->status === 'pending' || ($submission->status === 'pending_payment' && $submission->payment_status === 'payment_verified');
     $canPdf     = in_array($submission->status, ['approved', 'reserved'], true);
+    $canReserve = $submission->status === 'approved'
+        && ($submission->requester_type !== 'guest' || $submission->payment_status === 'payment_verified');
 
     // Back: return to wherever the admin came from (list, bookings…), else the requests list
     $previous = url()->previous();
@@ -131,7 +134,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg>
                 <div>
                     <strong>Request {{ strtolower($statusLabel) }}</strong>
-                    <span>{{ $submission->status === 'cancelled' ? 'The requester cancelled this request.' : 'This request was not approved.' }}</span>
+                    <span>{{ $submission->status === 'cancelled' ? 'The requester cancelled this request.' : ($submission->status === 'reservation_denied' ? 'This request was approved but could not be reserved.' : 'This request was not approved.') }}</span>
                 </div>
             </div>
         @endif
@@ -213,7 +216,6 @@
                         <dd>
                             {{ $requesterName }}
                             <span class="rqd-sub">{{ $submission->requester_type }} · {{ $submission->requester_unit ?? 'N/A' }}</span>
-                            @if ($isGuest)<span class="rqd-tag">Walk-in guest · no account</span>@endif
                         </dd>
                     </div>
                     @if (!empty($submission->payload['contact_number']) || !empty($submission->payload['email']) || !empty($submission->payload['address']))
@@ -259,7 +261,7 @@
                 @endif
 
                 @if ($canDecide)
-                    <p class="rqd-muted">Approve to confirm the venue, or disapprove to decline this request.</p>
+                    <p class="rqd-muted">{{ $submission->requester_type === 'guest' ? 'Approve to let the guest submit payment details. Approval does not reserve the venue.' : 'Approve to confirm the venue, or disapprove to decline this request.' }}</p>
                     <div class="rqd-btn-row">
                         <form method="POST" action="{{ route('admin.forms.facilities.approve', $submission) }}" data-confirm="Approve this facility request?" data-confirm-title="Approve request?" data-confirm-action="Approve request">
                             @csrf
@@ -282,6 +284,33 @@
 
                 @if ($submission->status === 'approved')
                     <p class="rqd-note is-good">This request has been approved.</p>
+                    @if ($submission->requester_type === 'guest')
+                        @if ($submission->payment_status === 'payment_uploaded')
+                            <p class="rqd-note is-warn">The guest uploaded a receipt. Verify the payment below before reserving.</p>
+                        @elseif ($submission->payment_status === 'payment_verified')
+                            <p class="rqd-note is-good">Payment verified. The request is ready for the reservation decision.</p>
+                        @else
+                            <p class="rqd-note is-warn">Not reserved yet. The guest must upload cashier payment details through the request tracker.</p>
+                        @endif
+                        @if ($canReserve)
+                            <form method="POST" action="{{ route('admin.forms.facilities.set-reservation', $submission) }}" class="rqd-disapprove-form" data-confirm="Reserve this approved request?" data-confirm-title="Confirm reservation" data-confirm-action="Reserve request">
+                                @csrf
+                                <label class="rqd-muted" for="reservation-notes">Note to guest (optional)</label>
+                                <textarea class="pk-input" id="reservation-notes" name="notes" rows="3" maxlength="1000">{{ old('notes') }}</textarea>
+                                <button type="submit" class="rqd-btn is-good">
+                                    Reserve request
+                                </button>
+                            </form>
+                        @endif
+                        @if (in_array($submission->payment_status, ['payment_uploaded', 'payment_verified'], true))
+                            <form method="POST" action="{{ route('admin.forms.facilities.deny-reservation', $submission) }}" class="rqd-disapprove-form" data-confirm="Decline to reserve this request? The reason will be emailed to the guest." data-confirm-title="Decline reservation?" data-confirm-action="Decline reservation" data-confirm-tone="danger">
+                                @csrf
+                                <label class="rqd-muted" for="reservation-denial-reason">Reason for not reserving (required)</label>
+                                <textarea class="pk-input" id="reservation-denial-reason" name="reason" rows="3" maxlength="1000" required>{{ old('reason') }}</textarea>
+                                <button type="submit" class="rqd-btn is-bad">Do not reserve</button>
+                            </form>
+                        @endif
+                    @endif
                 @elseif ($submission->status === 'reserved')
                     <p class="rqd-note is-info">This request is reserved on the calendar.</p>
                 @endif
@@ -307,6 +336,16 @@
                     <h2 class="rqd-card-title">Disapproval reason</h2>
                     <p>{{ $p['disapproval_reason'] }}</p>
                 </section>
+            @elseif ($submission->status === 'reservation_denied' && !empty($p['reservation_denial_reason']))
+                <section class="rqd-card">
+                    <h2 class="rqd-card-title">Reason not reserved</h2>
+                    <p>{{ $p['reservation_denial_reason'] }}</p>
+                </section>
+            @elseif ($submission->status === 'reserved' && !empty($p['reservation_notes']))
+                <section class="rqd-card">
+                    <h2 class="rqd-card-title">Note sent to guest</h2>
+                    <p>{{ $p['reservation_notes'] }}</p>
+                </section>
             @endif
 
             {{-- Equipment --}}
@@ -330,7 +369,7 @@
             </section>
 
             {{-- Payment --}}
-            @if ($submission->payment_attachment || ($submission->requester_type === 'guest' && $submission->payment_status === 'pending_payment'))
+            @if ($submission->payment_attachment || ($submission->requester_type === 'guest' && in_array($submission->payment_status, ['pending_payment', 'payment_uploaded', 'payment_verified'], true)))
                 <section class="rqd-card">
                     <h2 class="rqd-card-title">Payment</h2>
                     <dl class="rqd-rows">
@@ -338,7 +377,7 @@
                             <dt>Status</dt>
                             <dd>
                                 @if ($submission->payment_status === 'pending_payment')
-                                    <span class="pk-pill is-warn">Awaiting manual confirmation</span>
+                                    <span class="pk-pill is-warn">Awaiting guest receipt</span>
                                 @elseif ($submission->payment_status === 'payment_uploaded')
                                     <span class="pk-pill is-warn">Awaiting verification</span>
                                 @elseif ($submission->payment_status === 'payment_verified')
@@ -351,12 +390,12 @@
                         @if ($submission->payment_attachment)
                             <div class="rqd-row">
                                 <dt>Receipt</dt>
-                                <dd><a href="{{ route('payment-receipts.show', $submission) }}" class="rqd-link">Download receipt</a></dd>
+                                <dd><a href="{{ route('payment-receipts.show', $submission) }}" target="_blank" rel="noopener" class="rqd-link">View receipt</a></dd>
                             </div>
                         @else
                             <div class="rqd-row">
                                 <dt>Receipt</dt>
-                                <dd>Guest will inquire with GSU after paying at the cashier.</dd>
+                                <dd>Guest can upload a cashier receipt using the request tracker.</dd>
                             </div>
                         @endif
                         @if ($submission->payment_method || $submission->payment_reference || $submission->payment_amount !== null)
@@ -370,12 +409,12 @@
                             </div>
                         @endif
                     </dl>
-                    @if (in_array($submission->payment_status, ['pending_payment', 'payment_uploaded'], true))
+                    @if ($submission->payment_status === 'payment_uploaded')
                         <form method="POST" action="{{ route('admin.forms.facilities.verify-payment', $submission) }}" class="rqd-btn-row rqd-payment-form">
                             @csrf
                             <button type="submit" class="rqd-btn is-good">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
-                                {{ $submission->payment_status === 'pending_payment' ? 'Confirm cashier payment' : 'Verify payment' }}
+                                Verify payment
                             </button>
                         </form>
                     @endif

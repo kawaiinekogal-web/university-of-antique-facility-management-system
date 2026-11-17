@@ -10,8 +10,11 @@ use App\Models\MaintenanceTicket;
 use App\Models\User;
 use App\Services\NotificationService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class TicketLookupTest extends TestCase
@@ -103,9 +106,212 @@ class TicketLookupTest extends TestCase
         $this->getJson('/track/ticket?type=FM&code=' . $code . '&last_name=Dela%20Cruz')
             ->assertOk()
             ->assertJsonPath('status', 'pending');
+    }
 
-        $this->getJson('/track/ticket?type=FM&code=' . $code . '&last_name=Cruz')
+    public function test_guest_can_upload_payment_verify_it_and_get_reserved_by_admin(): void
+    {
+        Storage::fake('payment_receipts');
+        Mail::fake();
+        $notifications = \Mockery::mock(NotificationService::class);
+        $notifications->shouldReceive('notifyFacilityTeam')->once();
+        $notifications->shouldReceive('notifyBookingCreated')->once();
+        $this->app->instance(NotificationService::class, $notifications);
+
+        $guest = $this->user('guest');
+        $facility = Facility::create([
+            'name' => 'Guest Receipt Test Hall',
+            'location' => 'Test Campus',
+            'owner_type' => 'gsu',
+            'is_active' => true,
+            'availability_status' => 'available',
+        ]);
+        $submission = FormSubmission::create([
+            'type' => 'facilities_utilization',
+            'requester_id' => $guest->id,
+            'requester_type' => 'guest',
+            'requester_unit' => 'Community Partner',
+            'status' => 'approved',
+            'payload' => [
+                'client_name' => $guest->name,
+                'requester_name' => $guest->name,
+                'requester_last_name' => 'Requester',
+                'facility_name' => 'Lookup Test Hall',
+                'facility_ids' => [$facility->id],
+                'date_activity' => now()->addDays(40)->toDateString(),
+                'time_range' => ['start' => '09:00', 'end' => '10:00'],
+                'email' => 'guest@example.test',
+            ],
+            'payment_status' => 'pending_payment',
+        ]);
+        $uploadUrl = URL::temporarySignedRoute(
+            'ticket.payment.upload',
+            now()->addMinutes(15),
+            ['submission' => $submission->id],
+            false
+        );
+
+        $upload = $this->postJson($uploadUrl, [
+            'payment_attachment' => UploadedFile::fake()->createWithContent(
+                'receipt.pdf',
+                "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+            ),
+            'payment_method' => 'online',
+            'payment_reference' => 'CASH-123',
+            'payment_amount' => '8000',
+        ])
+            ->assertOk()
+            ->assertJsonPath('payment_status', 'payment_uploaded');
+
+        $receiptUrl = $upload->json('payment_receipt_url');
+        $this->assertNotEmpty($receiptUrl);
+        $this->assertSame('cashier', $submission->fresh()->payment_method);
+        $this->get($receiptUrl)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+
+        $lookup = $this->getJson('/track/ticket?type=FM&code=' . $submission->ticket_code . '&last_name=Requester')
+            ->assertOk()
+            ->assertJsonPath('payment_status', 'payment_uploaded');
+        $this->assertNotEmpty($lookup->json('payment_receipt_url'));
+        Mail::assertSent(GuestRequestStatusUpdate::class, fn (GuestRequestStatusUpdate $mail) =>
+            $mail->hasTo('guest@example.test') && $mail->event === 'payment_uploaded'
+        );
+
+        $admin = $this->user('admin');
+        $this->actingAs($admin)
+                ->from(route('admin.forms.facilities.show', $submission))
+                ->post('/admin/forms/facilities/' . $submission->id . '/set-reservation')
+                ->assertSessionHasErrors('status');
+
+            $this->actingAs($admin)
+                ->post('/admin/forms/facilities/' . $submission->id . '/verify-payment')
+            ->assertRedirect();
+        $this->assertSame('payment_verified', $submission->fresh()->payment_status);
+        Mail::assertSent(GuestRequestStatusUpdate::class, fn (GuestRequestStatusUpdate $mail) =>
+            $mail->hasTo('guest@example.test') && $mail->event === 'payment_verified'
+        );
+
+        $this->actingAs($admin)
+            ->post('/admin/forms/facilities/' . $submission->id . '/set-reservation', ['notes' => 'Please arrive early.'])
+            ->assertRedirect(route('admin.forms.facilities.index'));
+        $this->assertSame('reserved', $submission->fresh()->status);
+        $this->assertSame('Please arrive early.', $submission->fresh()->payload['reservation_notes']);
+        Mail::assertSent(GuestRequestStatusUpdate::class, fn (GuestRequestStatusUpdate $mail) =>
+            $mail->hasTo('guest@example.test')
+            && $mail->event === 'booked'
+            && $mail->details['notes'] === 'Please arrive early.'
+        );
+
+        $this->getJson('/track/ticket?type=FM&code=' . $submission->ticket_code . '&last_name=Requester')
+            ->assertOk()
+            ->assertJsonPath('status', 'reserved')
+            ->assertJsonPath('status_note', 'Please arrive early.');
+
+        $this->getJson('/track/ticket?type=FM&code=' . $submission->ticket_code . '&last_name=Cruz')
             ->assertNotFound();
+    }
+
+    public function test_guest_disapproval_requires_a_reason_and_emails_it(): void
+    {
+        Mail::fake();
+        $notifications = \Mockery::mock(NotificationService::class);
+        $notifications->shouldReceive('notifyFormDisapproved')->once();
+        $this->app->instance(NotificationService::class, $notifications);
+        $guest = $this->user('guest');
+        $submission = FormSubmission::create([
+            'type' => 'facilities_utilization',
+            'requester_id' => $guest->id,
+            'requester_type' => 'guest',
+            'requester_unit' => 'Community Partner',
+            'status' => 'pending',
+            'payload' => [
+                'client_name' => $guest->name,
+                'requester_last_name' => 'Requester',
+                'email' => 'guest@example.test',
+            ],
+        ]);
+        $admin = $this->user('admin');
+        $url = '/admin/forms/facilities/' . $submission->id . '/disapprove';
+
+        $this->actingAs($admin)
+            ->from(route('admin.forms.facilities.show', $submission))
+            ->post($url)
+            ->assertSessionHasErrors('reason');
+
+        $this->actingAs($admin)
+            ->post($url, ['reason' => 'The requested date is unavailable.'])
+            ->assertRedirect(route('admin.forms.facilities.index'));
+
+        $this->assertSame('disapproved', $submission->fresh()->status);
+        $this->getJson('/track/ticket?type=FM&code=' . $submission->ticket_code . '&last_name=Requester')
+            ->assertOk()
+            ->assertJsonPath('status_note', 'The requested date is unavailable.');
+        Mail::assertSent(GuestRequestStatusUpdate::class, fn (GuestRequestStatusUpdate $mail) =>
+            $mail->hasTo('guest@example.test')
+            && $mail->event === 'disapproved'
+            && $mail->details['reason'] === 'The requested date is unavailable.'
+        );
+    }
+
+    public function test_denied_reservation_requires_a_reason_and_emails_the_guest(): void
+    {
+        Mail::fake();
+        $guest = $this->user('guest');
+        $submission = FormSubmission::create([
+            'type' => 'facilities_utilization',
+            'requester_id' => $guest->id,
+            'requester_type' => 'guest',
+            'requester_unit' => 'Community Partner',
+            'status' => 'approved',
+            'payment_status' => 'payment_uploaded',
+            'payload' => [
+                'client_name' => $guest->name,
+                'requester_last_name' => 'Requester',
+                'email' => 'guest@example.test',
+            ],
+        ]);
+        $admin = $this->user('admin');
+        $url = '/admin/forms/facilities/' . $submission->id . '/deny-reservation';
+
+        $this->actingAs($admin)
+            ->from(route('admin.forms.facilities.show', $submission))
+            ->post($url)
+            ->assertSessionHasErrors('reason');
+
+        $this->actingAs($admin)
+            ->post($url, ['reason' => 'The venue became unavailable.'])
+            ->assertRedirect(route('admin.forms.facilities.index'));
+
+        $this->assertSame('reservation_denied', $submission->fresh()->status);
+        $this->getJson('/track/ticket?type=FM&code=' . $submission->ticket_code . '&last_name=Requester')
+            ->assertOk()
+            ->assertJsonPath('status_note', 'The venue became unavailable.');
+        Mail::assertSent(GuestRequestStatusUpdate::class, fn (GuestRequestStatusUpdate $mail) =>
+            $mail->hasTo('guest@example.test')
+            && $mail->event === 'reservation_denied'
+            && $mail->details['reason'] === 'The venue became unavailable.'
+        );
+    }
+
+    public function test_non_guest_request_lookup_does_not_expose_a_payment_receipt_preview_link(): void
+    {
+        $requester = $this->user('college_staff', 'CCIS');
+        $submission = FormSubmission::create([
+            'type' => 'facilities_utilization',
+            'requester_id' => $requester->id,
+            'requester_type' => 'college',
+            'requester_unit' => 'CCIS',
+            'status' => 'pending',
+            'payment_attachment' => 'receipts/receipt.pdf',
+            'payload' => [
+                'requester_name' => $requester->name,
+                'requester_last_name' => 'Requester',
+            ],
+        ]);
+
+        $this->getJson('/track/ticket?type=FM&code=' . $submission->ticket_code . '&last_name=Requester')
+            ->assertOk()
+            ->assertJsonPath('payment_receipt_url', null);
     }
 
     public function test_guest_booking_uses_the_linked_request_tracking_last_name(): void
@@ -131,11 +337,10 @@ class TicketLookupTest extends TestCase
             ->assertJsonPath('code', $booking->booking_code);
     }
 
-    public function test_guest_request_can_be_approved_booked_and_tracked_with_its_explicit_last_name(): void
+    public function test_guest_request_is_approved_without_a_reservation_and_can_upload_payment(): void
     {
         Mail::fake();
         $notifications = \Mockery::mock(NotificationService::class);
-        $notifications->shouldReceive('notifyBookingCreated')->once();
         $notifications->shouldReceive('notifyFormApproved')->once();
         $this->app->instance(NotificationService::class, $notifications);
 
@@ -172,16 +377,15 @@ class TicketLookupTest extends TestCase
             ->post('/admin/forms/facilities/' . $submission->id . '/approve')
             ->assertRedirect(route('admin.forms.facilities.index'));
 
-        $booking = Booking::where('requester_id', $walkIn->id)->firstOrFail();
-        $this->assertSame('reserved', $submission->fresh()->status);
-        $this->assertSame('reserved', $booking->status);
-        $this->assertSame($submission->id, $booking->additional_details['form_submission_id']);
+        $this->assertSame('approved', $submission->fresh()->status);
+        $this->assertSame('pending_payment', $submission->fresh()->payment_status);
+        $this->assertSame(0, Booking::where('requester_id', $walkIn->id)->count());
 
-        $this->getJson('/track/ticket?type=BK&code=' . $booking->booking_code . '&last_name=Dela%20Cruz')
+        $this->getJson('/track/ticket?type=FM&code=' . $submission->ticket_code . '&last_name=Dela%20Cruz')
             ->assertOk()
-            ->assertJsonPath('code', $booking->booking_code)
-            ->assertJsonPath('status', 'reserved');
-        $this->getJson('/track/ticket?type=BK&code=' . $booking->booking_code . '&last_name=Cruz')
+            ->assertJsonPath('status', 'approved')
+            ->assertJsonPath('can_upload_payment', true);
+        $this->getJson('/track/ticket?type=FM&code=' . $submission->ticket_code . '&last_name=Cruz')
             ->assertNotFound();
 
         Mail::assertSent(GuestRequestStatusUpdate::class, fn (GuestRequestStatusUpdate $mail) =>

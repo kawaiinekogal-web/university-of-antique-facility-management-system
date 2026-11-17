@@ -42,6 +42,20 @@ class PaymentReceiptDownloadTest extends TestCase
         app(PaymentReceiptController::class)->show($submission);
     }
 
+    public function test_payment_receipt_can_be_previewed_from_a_signed_tracker_link(): void
+    {
+        $submission = $this->submission();
+        Storage::disk('payment_receipts')->put('receipts/receipt.pdf', '%PDF-1.4 receipt');
+
+        $response = app(PaymentReceiptController::class)->showFromTracker($submission);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertStringStartsWith('inline;', $response->headers->get('Content-Disposition'));
+        $this->assertSame('application/pdf', $response->headers->get('Content-Type'));
+        $this->assertSame('sandbox', $response->headers->get('Content-Security-Policy'));
+        $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
+    }
+
     public function test_authorized_requester_can_download_a_submission_attachment(): void
     {
         $submission = $this->submission();

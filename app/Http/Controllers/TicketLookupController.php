@@ -8,6 +8,8 @@ use App\Models\MaintenanceTicket;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use App\Services\GuestRequestEmailService;
+use App\Services\NotificationService;
 use Illuminate\Support\Facades\URL;
 
 /**
@@ -76,7 +78,7 @@ class TicketLookupController extends Controller
 
         $isGuestRequest = $submission->requester_type === 'guest';
         $approved = $isGuestRequest && in_array($submission->status, ['approved', 'reserved'], true);
-        $canUploadPayment = $approved && $submission->requester_type === 'guest'
+        $canUploadPayment = $submission->status === 'approved' && $submission->requester_type === 'guest'
             && in_array($submission->payment_status, ['pending_payment', 'not_required'], true);
         // Same venue total as the approved application PDF; withheld when any venue's rate is set by GSU
         $quote = $approved ? $submission->rentalQuote() : null;
@@ -85,6 +87,12 @@ class TicketLookupController extends Controller
         return response()->json([
             'status' => $rescheduled ? 'rescheduled' : $submission->status,
             'code'   => $code,
+            'status_note' => match ($submission->status) {
+                'disapproved' => $payload['disapproval_reason'] ?? null,
+                'reservation_denied' => $payload['reservation_denial_reason'] ?? null,
+                'reserved' => $payload['reservation_notes'] ?? null,
+                default => null,
+            },
             'venue'  => $rescheduled
                 ? ($rescheduled->facilities->pluck('name')->join(', ') ?: null)
                 : ($payload['facility_name'] ?? ($payload['facility_name_custom'] ?? null)),
@@ -104,16 +112,24 @@ class TicketLookupController extends Controller
             'payment_upload_url' => $canUploadPayment
                 ? URL::temporarySignedRoute('ticket.payment.upload', now()->addMinutes(15), ['submission' => $submission->id], false)
                 : null,
+            'payment_receipt_url' => $isGuestRequest && $submission->payment_attachment
+                ? $this->paymentReceiptUrl($submission)
+                : null,
         ]);
     }
 
-    public function uploadPayment(Request $request, FormSubmission $submission): JsonResponse
+    public function uploadPayment(
+        Request $request,
+        FormSubmission $submission,
+        GuestRequestEmailService $guestRequestEmails,
+        NotificationService $notifications
+    ): JsonResponse
     {
         abort_unless(
             $submission->type === 'facilities_utilization' && $submission->requester_type === 'guest',
             404
         );
-        abort_unless(in_array($submission->status, ['approved', 'reserved'], true), 403, 'Payment can only be uploaded after approval.');
+        abort_unless($submission->status === 'approved', 403, 'Payment can only be uploaded after approval and before a reservation decision.');
         abort_unless(
             in_array($submission->payment_status, ['pending_payment', 'not_required'], true),
             409,
@@ -128,22 +144,44 @@ class TicketLookupController extends Controller
                 'mimetypes:image/jpeg,image/png,application/pdf',
                 'max:10240',
             ],
-            'payment_method' => ['nullable', 'string', 'max:80'],
             'payment_reference' => ['nullable', 'string', 'max:120'],
             'payment_amount' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
         ]);
 
         $submission->payment_attachment = $validated['payment_attachment']->store('receipts', 'payment_receipts');
         $submission->payment_status = 'payment_uploaded';
-        $submission->payment_method = $validated['payment_method'] ?? null;
+        $submission->payment_method = 'cashier';
         $submission->payment_reference = $validated['payment_reference'] ?? null;
         $submission->payment_amount = $validated['payment_amount'] ?? null;
         $submission->save();
 
+        $guestRequestEmails->sendSubmissionUpdate($submission, 'payment_uploaded', [
+            'payment_reference' => $submission->payment_reference,
+            'payment_amount' => $submission->payment_amount,
+        ]);
+        $requesterName = trim((string) ($submission->payload['client_name'] ?? $submission->payload['requester_name'] ?? 'Guest'));
+        $notifications->notifyFacilityTeam(
+            'payment_receipt_uploaded',
+            'Guest payment receipt submitted',
+            "{$requesterName} submitted cashier payment details for {$submission->ticket_code}.",
+            ['submission_id' => $submission->id]
+        );
+
         return response()->json([
             'payment_status' => $submission->payment_status,
-            'message' => 'Receipt submitted. GSU will check it and email you once your payment is verified; this ticket will then show Confirmed.',
+            'payment_receipt_url' => $this->paymentReceiptUrl($submission),
+            'message' => 'Receipt submitted. GSU has been notified and will verify your payment before making the reservation decision.',
         ]);
+    }
+
+    private function paymentReceiptUrl(FormSubmission $submission): string
+    {
+        return URL::temporarySignedRoute(
+            'ticket.payment.receipt',
+            now()->addMinutes(30),
+            ['submission' => $submission->id],
+            false
+        );
     }
 
     /** Return maintenance status only after matching the requester's last name. */

@@ -18,6 +18,7 @@ Create a production `.env` from `.env.example` and set a unique application key,
 APP_ENV=production
 APP_DEBUG=false
 APP_URL=https://your-domain.example
+TRUSTED_PROXIES=127.0.0.1,::1
 APP_KEY=<generate-a-unique-key-with-artisan>
 HASH_DRIVER=argon2id
 HASH_VERIFY=false
@@ -38,6 +39,8 @@ MAIL_FROM_ADDRESS=<verified-sender>
 ```
 
 The `FMS_LOGIN_URL` and `FMS_ACCESS_TOKEN` variables remain in `.env.example` for legacy portal-entry integrations. The current `routes/web.php` does not register `/fms-portal-entry`, and `LoginAccessMiddleware` is not registered in the current middleware configuration. The normal web workflow is `/login` with Laravel sessions and role middleware; do not treat those legacy variables as active protection for current web routes. If maintaining a separate integration, verify its route and middleware in that deployment, then use a unique secret over HTTPS. Do not publish tokens in documentation, source, launcher binaries, or screenshots.
+
+`TRUSTED_PROXIES` must contain only the IP addresses or CIDRs of the reverse proxies that connect directly to Laravel, comma-separated. The loopback default suits a same-host proxy; replace it if the proxy runs elsewhere. Do not use `*`, because that allows clients to spoof forwarded IP and scheme headers.
 
 ## Deploy Laravel
 

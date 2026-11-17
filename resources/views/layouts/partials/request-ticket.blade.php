@@ -108,10 +108,6 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
             Download ticket
         </button>
-        <button type="button" class="pk-btn-outline" data-print>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><path d="M6 14h12v7H6z"/></svg>
-            Print ticket
-        </button>
         @if ($showUrl)
             <a href="{{ $showUrl }}" class="pk-btn-outline">View request</a>
         @endif
@@ -136,7 +132,6 @@
         link.click();
         URL.revokeObjectURL(url);
     });
-    dialog.querySelector('[data-print]').addEventListener('click', () => window.print());
     if (dialog.hasAttribute('data-autoopen')) open();
 })();
 </script>

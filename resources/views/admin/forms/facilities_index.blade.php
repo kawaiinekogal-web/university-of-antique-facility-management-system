@@ -9,6 +9,7 @@
         'pending_payment' => 'Payment review',
         'approved'    => 'Approved',
         'reserved'    => 'Reserved',
+        'reservation_denied' => 'Not reserved',
         'cancelled'   => 'Cancelled',
         'disapproved' => 'Disapproved',
     ];
@@ -17,8 +18,10 @@
         'reserved'    => 'is-info',
         'approved'    => 'is-good',
         'disapproved' => 'is-bad',
+        'reservation_denied' => 'is-bad',
         default       => 'is-neutral',
     };
+    $statusLabel = fn ($s) => $s === 'reservation_denied' ? 'Not reserved' : ucfirst((string) $s);
     $currentStatus = (string) request('status', '');
     $hasFilters = request()->filled('search') || request()->filled('facility_id') || request()->filled('month') || $currentStatus !== '';
 @endphp
@@ -133,7 +136,7 @@
                             </td>
                             <td>{{ $submission->requester_unit ?? '-' }}</td>
                             <td>
-                                <span class="pk-pill {{ $statusTone($submission->status) }}">{{ $submission->status === 'reserved' ? 'Reserved' : ucfirst($submission->status) }}</span>
+                                <span class="pk-pill {{ $statusTone($submission->status) }}">{{ $statusLabel($submission->status) }}</span>
                                 @if ($submission->paymentLabel())<span class="appr-sub">{{ $submission->paymentLabel() }}</span>@endif
                             </td>
                             <td class="pk-nowrap">{{ $submission->created_at?->format('Y-m-d H:i') ?? '-' }}</td>

@@ -60,6 +60,68 @@ class MaintenanceTicketController extends Controller
         ]);
     }
 
+    public function records(Request $request)
+    {
+        $year = filter_var($request->query('year', now()->year), FILTER_VALIDATE_INT);
+        $year = $year !== false && $year >= 2024 && $year <= 2100 ? $year : now()->year;
+
+        $month = filter_var($request->query('month', now()->month), FILTER_VALIDATE_INT);
+        $month = $month !== false && $month >= 1 && $month <= 12 ? $month : now()->month;
+
+        $counts = MaintenanceTicket::query()
+            ->whereYear('created_at', $year)
+            ->selectRaw(
+                'MONTH(created_at) as report_month, COUNT(*) as total,
+                SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) as open_count,
+                SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as ongoing_count,
+                SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as success_count,
+                SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) as replacement_count',
+                ['notified', 'pending', 'ongoing', 'success', 'replacement', 'failed']
+            )
+            ->groupByRaw('MONTH(created_at)')
+            ->get()
+            ->keyBy('report_month');
+
+        $months = collect(range(1, 12))->mapWithKeys(function ($monthNumber) use ($counts) {
+            $row = $counts->get($monthNumber);
+
+            return [$monthNumber => [
+                'total' => (int) ($row->total ?? 0),
+                'open' => (int) ($row->open_count ?? 0),
+                'ongoing' => (int) ($row->ongoing_count ?? 0),
+                'success' => (int) ($row->success_count ?? 0),
+                'replacement' => (int) ($row->replacement_count ?? 0),
+            ]];
+        });
+
+        $completedByMonth = DashboardController::countByMonth(
+            MaintenanceTicket::where('status', 'success'),
+            'completed_at',
+            $year
+        );
+        $completedTickets = MaintenanceTicket::where('status', 'success')
+            ->whereNotNull('completed_at')
+            ->whereYear('created_at', $year)
+            ->get(['created_at', 'completed_at']);
+        $avgDays = $completedTickets->isEmpty()
+            ? null
+            : round($completedTickets->avg(fn (MaintenanceTicket $ticket) => $ticket->created_at->diffInDays($ticket->completed_at)), 1);
+        $tickets = MaintenanceTicket::with(['requester', 'facility'])
+            ->whereYear('created_at', $year)
+            ->whereMonth('created_at', $month)
+            ->latest()
+            ->get();
+
+        return view('admin.repair-records.index', compact(
+            'year',
+            'month',
+            'months',
+            'completedByMonth',
+            'avgDays',
+            'tickets'
+        ));
+    }
+
     public function show(MaintenanceTicket $ticket)
     {
         $ticket->load(['requester', 'facility', 'messages.user']);
@@ -95,10 +157,10 @@ class MaintenanceTicketController extends Controller
     public function update(Request $request, MaintenanceTicket $ticket)
     {
         $validated = $request->validate([
-            'status' => ['required', Rule::in(['pending', 'ongoing', 'success', 'failed'])],
-            'admin_remarks' => ['nullable', 'string', 'max:5000'],
-            'failure_reason' => ['required_if:status,failed', 'nullable', 'string', 'max:5000'],
-            'resolution_action' => ['required_if:status,failed', 'nullable', 'string', 'max:5000'],
+            'status' => ['required', Rule::in(['pending', 'ongoing', 'success', 'replacement'])],
+            'admin_remarks' => ['required_if:status,replacement', 'nullable', 'string', 'max:5000'],
+            'failure_reason' => ['required_if:status,replacement', 'nullable', 'string', 'max:5000'],
+            'resolution_action' => ['required_if:status,replacement', 'nullable', 'string', 'max:5000'],
             'replacement_recommendation' => ['nullable', 'string', 'max:5000'],
         ]);
 

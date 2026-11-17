@@ -31,7 +31,17 @@ class FormSubmissionController extends Controller
 
         // Filter by status
         if ($request->filled('status')) {
-            $query->where('status', $request->input('status'));
+            if ($request->input('status') === 'pending_payment') {
+                $query->where(function ($query) {
+                    $query->where('status', 'pending_payment')
+                        ->orWhere(function ($query) {
+                            $query->where('status', 'approved')
+                                ->where('payment_status', 'payment_uploaded');
+                        });
+                });
+            } else {
+                $query->where('status', $request->input('status'));
+            }
         }
 
         // Filter by facility
@@ -61,7 +71,7 @@ class FormSubmissionController extends Controller
 
         // Sort: control number A-Z (pending requests first without control no), then by date
         // Requests that still need a decision come first (pending, then payment to verify), then the rest; newest first in each group
-        $submissions = $query->orderByRaw("CASE status WHEN 'pending' THEN 0 WHEN 'pending_payment' THEN 1 WHEN 'approved' THEN 2 WHEN 'reserved' THEN 3 WHEN 'disapproved' THEN 4 WHEN 'cancelled' THEN 5 ELSE 6 END")
+        $submissions = $query->orderByRaw("CASE WHEN status = 'approved' AND payment_status = 'payment_uploaded' THEN 1 ELSE CASE status WHEN 'pending' THEN 0 WHEN 'pending_payment' THEN 1 WHEN 'approved' THEN 2 WHEN 'reserved' THEN 3 WHEN 'reservation_denied' THEN 4 WHEN 'disapproved' THEN 5 WHEN 'cancelled' THEN 6 ELSE 7 END END")
             ->orderByDesc('created_at')
             ->paginate(15)
             ->withQueryString();
@@ -110,18 +120,20 @@ class FormSubmissionController extends Controller
             return back()->withErrors(['status' => 'Please verify the payment attachment before approving this request.']);
         }
 
-        // Do not approve the request until all requested dates and facilities can be reserved.
-        $result = $this->bookingService->createFromSubmission($submission);
-
-        if (is_string($result)) {
-            return redirect()->route('admin.forms.facilities.index')
-                ->with('error', 'Request remains pending because a reservation could not be created: ' . $result);
+        $booking = null;
+        if ($submission->requester_type !== 'guest') {
+            // Account requests retain the existing approve-and-reserve flow.
+            $result = $this->bookingService->createFromSubmission($submission);
+            if (is_string($result)) {
+                return redirect()->route('admin.forms.facilities.index')
+                    ->with('error', 'Request remains pending because a reservation could not be created: ' . $result);
+            }
+            $booking = $result;
         }
 
-        $booking = $result;
         $payload = $submission->payload ?? [];
 
-        if (empty($payload['control_no'])) {
+        if ($booking && empty($payload['control_no'])) {
             $timestamp = now()->format('YmdHis');
             $randomDigit = rand(0, 9);
             $payload['control_no'] = "BKG-{$timestamp}-{$randomDigit}";
@@ -133,20 +145,28 @@ class FormSubmissionController extends Controller
             $submission->payment_status = 'pending_payment';
         }
         $submission->save();
-        $this->guestRequestEmails->sendSubmissionUpdate($submission, 'approved', [
-            'booking_code' => $booking->booking_code,
-            'booking_date' => $booking->start_time?->format('D, M j, Y'),
-            'booking_time' => $booking->start_time && $booking->end_time
-                ? $booking->start_time->format('g:i A') . ' - ' . $booking->end_time->format('g:i A')
-                : null,
-        ]);
+        $this->guestRequestEmails->sendSubmissionUpdate(
+            $submission,
+            'approved',
+            $booking ? [
+                'booking_code' => $booking->booking_code,
+                'booking_date' => $booking->start_time?->format('D, M j, Y'),
+                'booking_time' => $booking->start_time && $booking->end_time
+                    ? $booking->start_time->format('g:i A') . ' - ' . $booking->end_time->format('g:i A')
+                    : null,
+            ] : ['payment_status' => $submission->payment_status]
+        );
 
         if ($submission->requester) {
             $this->notifications->notifyFormApproved($submission->requester_id, $submission->id);
         }
 
         return redirect()->route('admin.forms.facilities.index')
-            ->with('status', "Request approved and reservation created (Code: {$booking->booking_code}). It will now appear on the calendar.");
+            ->with('status', $booking
+                ? "Request approved and reservation created (Code: {$booking->booking_code}). It will now appear on the calendar."
+                : ($submission->payment_status === 'payment_verified'
+                    ? 'Request approved. Payment is verified; the request is not reserved yet.'
+                    : 'Request approved. It is not reserved yet; the guest can now submit payment details.'));
     }
 
     /**
@@ -160,10 +180,6 @@ class FormSubmissionController extends Controller
 
         if (!in_array($submission->status, ['pending', 'pending_payment'], true)) {
             return back()->withErrors(['status' => 'This request can no longer be disapproved.']);
-        }
-
-        if ($submission->status === 'pending_payment' && $submission->payment_status !== 'payment_verified') {
-            return back()->withErrors(['status' => 'Please verify the payment attachment before deciding on this request.']);
         }
 
         $validated = $request->validate([
@@ -201,7 +217,7 @@ class FormSubmissionController extends Controller
      * - Facility must not be unavailable/maintenance.
      * - No overlapping reserved bookings for the same facility & time.
      */
-    public function setReservation(FormSubmission $submission)
+    public function setReservation(Request $request, FormSubmission $submission)
     {
         if ($submission->type !== 'facilities_utilization') {
             abort(404);
@@ -211,6 +227,15 @@ class FormSubmissionController extends Controller
             return back()->withErrors(['status' => 'Only approved requests can be converted to reservations.']);
         }
 
+        if ($submission->requester_type === 'guest' && $submission->payment_status !== 'payment_verified') {
+            return back()->withErrors(['status' => 'Verify the guest payment receipt before reserving this request.']);
+        }
+
+        $validated = $request->validate([
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $notes = trim((string) ($validated['notes'] ?? ''));
+
         $result = $this->bookingService->createFromSubmission($submission);
 
         if (is_string($result)) {
@@ -218,21 +243,62 @@ class FormSubmissionController extends Controller
         }
 
         $booking = $result;
+        if ($notes !== '') {
+            $payload = $submission->fresh()->payload ?? [];
+            $payload['reservation_notes'] = $notes;
+            $submission->payload = $payload;
+            $submission->save();
+        }
         $this->guestRequestEmails->sendSubmissionUpdate($submission, 'booked', [
             'booking_code' => $booking->booking_code,
             'booking_date' => $booking->start_time?->format('D, M j, Y'),
             'booking_time' => $booking->start_time && $booking->end_time
                 ? $booking->start_time->format('g:i A') . ' - ' . $booking->end_time->format('g:i A')
                 : null,
+            'notes' => $notes ?: null,
         ]);
 
         return redirect()->route('admin.forms.facilities.index')
             ->with('status', "Reservation created (Code: {$booking->booking_code}) and request marked as reserved.");
     }
 
+    public function denyReservation(Request $request, FormSubmission $submission)
+    {
+        if ($submission->type !== 'facilities_utilization') {
+            abort(404);
+        }
+
+        if (
+            $submission->requester_type !== 'guest'
+            || $submission->status !== 'approved'
+            || ! in_array($submission->payment_status, ['payment_uploaded', 'payment_verified'], true)
+        ) {
+            return back()->withErrors(['status' => 'Only an approved guest request with submitted payment details can be declined for reservation.']);
+        }
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+        $reason = trim($validated['reason']);
+        if ($reason === '') {
+            return back()->withErrors(['reason' => 'Please provide a reason for declining the reservation.'])->withInput();
+        }
+
+        $payload = $submission->payload ?? [];
+        $payload['reservation_denial_reason'] = $reason;
+        $payload['reservation_denied_datetime'] = now()->format('M d, Y h:i A');
+        $submission->payload = $payload;
+        $submission->status = 'reservation_denied';
+        $submission->save();
+
+        $this->guestRequestEmails->sendSubmissionUpdate($submission, 'reservation_denied', ['reason' => $reason]);
+
+        return redirect()->route('admin.forms.facilities.index')
+            ->with('status', 'Reservation declined and the reason was emailed to the guest.');
+    }
+
     /**
-     * Confirm a guest payment after the guest has paid at the cashier.
-     * Guests do not upload payment details through the public tracker.
+     * Verify the cashier receipt uploaded by the guest.
      */
     public function verifyPayment(FormSubmission $submission)
     {
@@ -240,18 +306,14 @@ class FormSubmissionController extends Controller
             abort(404);
         }
 
-        $canConfirmManually = $submission->requester_type === 'guest'
-            && $submission->payment_status === 'pending_payment';
-        if ($submission->payment_status !== 'payment_uploaded' && ! $canConfirmManually) {
+        if ($submission->payment_status !== 'payment_uploaded') {
             return back()->withErrors(['status' => 'No payment to verify.']);
         }
 
         $submission->markPaymentVerified();
         $this->guestRequestEmails->sendSubmissionUpdate($submission, 'payment_verified');
 
-        return back()->with('status', $canConfirmManually
-            ? 'Guest payment confirmed manually.'
-            : 'Payment verified successfully.');
+        return back()->with('status', 'Payment verified. The guest has been notified; the request is ready for the reservation decision.');
     }
 
 }

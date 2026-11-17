@@ -29,7 +29,7 @@ function proxyHeaders(headers, targetHost, forwardedHost) {
         ...headers,
         host: targetHost,
         'x-forwarded-host': forwardedHost,
-        'x-forwarded-proto': headers['x-forwarded-proto'] ?? 'https',
+        'x-forwarded-proto': headers['x-forwarded-proto'] ?? 'http',
     };
 }
 
@@ -78,8 +78,8 @@ server.on('upgrade', (request, socket, head) => {
             }
         }
         socket.write('\r\n');
-        if (upstreamHead.length) upstreamSocket.write(upstreamHead);
-        if (head.length) socket.write(head);
+        if (upstreamHead.length) socket.write(upstreamHead);
+        if (head.length) upstreamSocket.write(head);
         upstreamSocket.pipe(socket);
         socket.pipe(upstreamSocket);
         upstreamSocket.on('error', () => socket.destroy());

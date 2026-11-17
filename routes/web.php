@@ -62,6 +62,9 @@ Route::get('/request-ticket/{submission}/download', [\App\Http\Controllers\Reque
 Route::get('/forms/facilities/{submission}/payment-receipt', [\App\Http\Controllers\PaymentReceiptController::class, 'show'])
     ->middleware('throttle:30,1')
     ->name('payment-receipts.show');
+Route::get('/track/ticket/{submission}/payment-receipt', [\App\Http\Controllers\PaymentReceiptController::class, 'showFromTracker'])
+    ->middleware(['signed:relative', 'throttle:30,1'])
+    ->name('ticket.payment.receipt');
 Route::get('/forms/facilities/{submission}/attachments/{index}', [\App\Http\Controllers\PaymentReceiptController::class, 'attachment'])
     ->whereNumber('index')
     ->middleware('throttle:30,1')
@@ -148,6 +151,8 @@ Route::middleware(['auth', 'role:admin,facility_staff'])->group(function () {
         ->name('admin.forms.facilities.verify-payment');
     Route::post('/admin/forms/facilities/{submission}/set-reservation', [\App\Http\Controllers\Admin\FormSubmissionController::class, 'setReservation'])
         ->name('admin.forms.facilities.set-reservation');
+    Route::post('/admin/forms/facilities/{submission}/deny-reservation', [\App\Http\Controllers\Admin\FormSubmissionController::class, 'denyReservation'])
+        ->name('admin.forms.facilities.deny-reservation');
 
     // Generate PDF for approved facilities requests
     Route::get(

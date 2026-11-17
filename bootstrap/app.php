@@ -12,8 +12,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Trust CloudFlare and other reverse proxies
-        $middleware->trustProxies(at: '*');
+        $middleware->trustProxies();
         $middleware->appendToGroup('web', \App\Http\Middleware\EnsureActiveUser::class);
         
         $middleware->alias([

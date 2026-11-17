@@ -163,9 +163,6 @@
           </div>
         @endif
       </div>
-      <div class="dash-card-foot">
-        <p>Total Requests: <strong>{{ $facilitiesStats['total'] }}</strong></p>
-      </div>
     </div>
 
     <!-- Reservations per month -->
@@ -319,14 +316,16 @@ const facilitiesData = [{
         {{ $facilitiesStats['pending_payment'] }},
         {{ $facilitiesStats['approved'] }},
         {{ $facilitiesStats['reserved'] }},
-        {{ $facilitiesStats['disapproved'] }}
+        {{ $facilitiesStats['disapproved'] }},
+        {{ $facilitiesStats['reservation_denied'] }}
     ],
     labels: [
         'Pending · {{ $facilitiesStats['pending'] }}',
         'Pending Payment · {{ $facilitiesStats['pending_payment'] }}',
         'Approved · {{ $facilitiesStats['approved'] }}',
         'Reserved · {{ $facilitiesStats['reserved'] }}',
-        'Disapproved · {{ $facilitiesStats['disapproved'] }}'
+        'Disapproved · {{ $facilitiesStats['disapproved'] }}',
+        'Not reserved · {{ $facilitiesStats['reservation_denied'] }}'
     ],
     type: 'pie',
     hole: 0.58,
@@ -335,8 +334,8 @@ const facilitiesData = [{
     direction: 'clockwise',
     marker: {
         // Monochrome by client brief: one slate step per status, darker as a request moves toward Reserved;
-        // Disapproved is the lightest (closed). Order = values above.
-        colors: ['#94A3B8', '#64748B', '#334155', '#0f172a', '#CBD5E1'],
+        // Closed outcomes are the lightest. Order = values above.
+        colors: ['#94A3B8', '#64748B', '#334155', '#0f172a', '#CBD5E1', '#E2E8F0'],
         line: { color: '#ffffff', width: 2 } // 2px surface gap between slices
     },
     textinfo: 'percent',
@@ -359,7 +358,7 @@ const facilitiesLayout = {
     legend: { orientation: 'v', x: 0.7, xanchor: 'left', y: 0.5, yanchor: 'middle', font: { size: 13 }, itemclick: false, itemdoubleclick: false },
     annotations: facilitiesTotal > 0 ? [{
         text: '<b style="font-size:26px">' + facilitiesTotal + '</b><br><span style="font-size:12px;color:#737373">requests</span>',
-        x: 0.3, xref: 'paper', y: 0.5, yref: 'paper',
+        x: 0.2, xref: 'paper', y: 0.5, yref: 'paper',
         showarrow: false,
         font: { family: 'Inter, sans-serif', color: '#111111' }
     }] : []
