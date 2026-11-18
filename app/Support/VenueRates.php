@@ -9,6 +9,15 @@ class VenueRates
         return config('venue-rates', []);
     }
 
+    public static function publicListings(): array
+    {
+        return array_values(array_filter(self::all(), static function (array $venue): bool {
+            $name = preg_replace('/[^a-z0-9]+/', '', strtolower(trim($venue['name'])));
+
+            return ! in_array($name, ['classrooms', 'openspace'], true);
+        }));
+    }
+
     /** The rate-sheet row for a facility, matched by name or one of its aliases (case/punctuation-insensitive). */
     public static function find(string $facilityName): ?array
     {

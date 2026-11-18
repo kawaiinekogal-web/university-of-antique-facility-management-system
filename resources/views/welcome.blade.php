@@ -171,30 +171,17 @@ document.addEventListener('DOMContentLoaded', function () {
   <div class="ua-track-inner">
     <div class="ua-track-copy">
       <h2 id="ua-track-title">Track a request or booking</h2>
-      <p>No sign-in needed. Enter the tracking code and the exact last name the submitter provided for tracking.</p>
+      <p>No sign-in needed. Enter the tracking code and exact last name. New facility tracking codes are protected against guessing; older codes remain valid.</p>
     </div>
 
-    <form class="ua-track-form" id="ua-track-form" novalidate data-endpoint="{{ route('ticket.lookup') }}" role="search" aria-label="Request, booking, or maintenance status">
+    <form class="ua-track-form" id="ua-track-form" novalidate data-endpoint="{{ route('ticket.lookup') }}" data-csrf-token="{{ csrf_token() }}" role="search" aria-label="Facility request status">
       <div class="ua-track-bar">
-        <div class="ua-track-seg ua-track-seg--type" data-for="ua-track-type">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <div class="ua-track-seg-text">
-            <label for="ua-track-type">Request type</label>
-            <div class="ua-track-select">
-              <select id="ua-track-type" name="type">
-                <option value="FM" title="Facility request">Facility (FM)</option>
-                <option value="BK" title="Facility booking">Booking (BKG)</option>
-                <option value="RM" title="Repair &amp; maintenance">Maintenance (RM)</option>
-              </select>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-            </div>
-          </div>
-        </div>
+        <input id="ua-track-type" type="hidden" name="type" value="FM">
         <div class="ua-track-seg" data-for="ua-track-code">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7a2 2 0 012-2h12a2 2 0 012 2v3a2 2 0 000 4v3a2 2 0 01-2 2H6a2 2 0 01-2-2v-3a2 2 0 000-4z"/></svg>
           <div class="ua-track-seg-text">
             <label for="ua-track-code">Tracking code</label>
-            <input id="ua-track-code" name="code" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="48" placeholder="FM-2026-00123" aria-describedby="ua-track-code-err">
+            <input id="ua-track-code" name="code" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="48" placeholder="FM-ABCD-EFGH" aria-describedby="ua-track-code-err">
           </div>
         </div>
         <div class="ua-track-seg" data-for="ua-track-last">
@@ -237,7 +224,7 @@ document.addEventListener('DOMContentLoaded', function () {
         </ul>
         <p class="ua-track-hint">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
-          <span id="ua-track-hint-text">Facility tickets start with <code>FM</code> — find yours on your request confirmation.</span>
+          <span id="ua-track-hint-text">Enter the 8-character code from your confirmation, shown as <code>FM-ABCD-EFGH</code>.</span>
         </p>
       </div>
     </form>
@@ -260,28 +247,18 @@ document.addEventListener('DOMContentLoaded', function () {
       <ol class="ua-tr-steps" id="ua-tr-steps" aria-label="Request progress" hidden></ol>
       <dl class="ua-tr-details" id="ua-tr-details"></dl>
       <div class="ua-tr-documents" id="ua-tr-documents" hidden>
-        <a class="ua-tr-primary" id="ua-tr-pdf" href="#" hidden>Download approved request form</a>
+        <a class="ua-tr-primary" id="ua-tr-pdf" href="#" hidden>Download completed form for cashier</a>
         <a class="ua-tr-primary" id="ua-tr-receipt" href="#" target="_blank" rel="noopener" hidden>View submitted payment receipt</a>
         <form id="ua-tr-payment-form" method="post" enctype="multipart/form-data" hidden>
           <input type="hidden" name="_token" value="{{ csrf_token() }}">
           <div class="ua-tr-pay-head">
-            <p class="ua-tr-pay-title">Upload your payment receipt</p>
-            <p class="ua-tr-hint" id="ua-tr-pay-intro">After paying at the cashier, upload the receipt image or PDF for GSU to verify.</p>
+            <p class="ua-tr-pay-title">Upload your cashier receipt</p>
+            <p class="ua-tr-hint" id="ua-tr-pay-intro">After paying at the cashier with the completed form, upload the receipt image or PDF for GSU to verify.</p>
           </div>
           <div class="ua-tr-field">
             <label for="ua-tr-payment-file">Cashier receipt image or PDF</label>
             <input type="file" id="ua-tr-payment-file" name="payment_attachment" accept=".jpg,.jpeg,.png,.pdf" required aria-describedby="ua-tr-payment-file-hint">
             <span class="ua-tr-hint" id="ua-tr-payment-file-hint">JPG, PNG or PDF, up to 10 MB</span>
-          </div>
-          <div class="ua-tr-row">
-            <div class="ua-tr-field">
-              <label for="ua-tr-payment-reference">Reference no. <span class="ua-tr-opt">Optional</span></label>
-              <input type="text" id="ua-tr-payment-reference" name="payment_reference" maxlength="120" placeholder="e.g. 1234 5678">
-            </div>
-            <div class="ua-tr-field">
-              <label for="ua-tr-payment-amount">Amount paid <span class="ua-tr-opt">Optional</span></label>
-              <input type="number" id="ua-tr-payment-amount" name="payment_amount" min="0" step="0.01" inputmode="decimal" placeholder="₱ 0.00">
-            </div>
           </div>
           <button class="ua-tr-primary" type="submit">Submit receipt</button>
         </form>
@@ -320,21 +297,21 @@ document.addEventListener('DOMContentLoaded', function () {
   };
   // Status sets per request type. FM = facility request, BK = booking, RM = repair & maintenance.
   const common = {
-    notfound: { label: 'No match found', tone: '#475569', bg: '#F1F5F9', icon: 'search', msg: 'No matching request or booking was found. Check the tracking code and the exact last name provided for tracking.' },
+    notfound: { label: 'No match found', tone: '#475569', bg: '#F1F5F9', icon: 'search', msg: 'No matching request or booking was found. Check the tracking code and exact last name.' },
     busy:     { label: 'Too many searches', tone: '#475569', bg: '#F1F5F9', icon: 'clock', msg: 'Please wait a minute, then try again.' },
     offline:  { label: 'Lookup not available yet', tone: '#475569', bg: '#F1F5F9', icon: 'plug', msg: 'Online status tracking isn’t available right now. Please try again or contact the GSU office.' }
   };
   const kinds = {
     FM: {
-      name: 'Facility request', example: 'FM-2026-00123',
-      hint: 'Enter the tracking code and the exact last name provided for tracking.',
+      name: 'Facility request', example: 'FM-ABCD-EFGH',
+      hint: 'Enter the 8-character code from your confirmation and the exact last name. Older FM codes still work.',
       states: {
         pending:     { title: 'Waiting for review', label: 'Pending', tone: '#B45309', bg: '#FFFBEB', icon: 'clock', msg: 'Your request was received and is waiting for GSU review.' },
         pending_payment: { title: 'Payment being confirmed', label: 'Pending payment', tone: '#B45309', bg: '#FFFBEB', icon: 'clock', msg: 'Your request is awaiting payment review.' },
         reserved:    { title: 'Reservation confirmed', label: 'Reserved', tone: '#047857', bg: '#ECFDF5', icon: 'check', msg: 'GSU confirmed your reservation.' },
         disapproved: { title: 'Request not approved', label: 'Disapproved', tone: '#B91C1C', bg: '#FEF2F2', icon: 'x', msg: 'GSU did not approve this request. Sign in to your portal for details, or contact the GSU office.' },
         reservation_denied: { title: 'Not reserved', label: 'Not reserved', tone: '#B91C1C', bg: '#FEF2F2', icon: 'x', msg: 'Your request was approved, but GSU could not reserve it.' },
-        approved:    { title: 'Request approved', label: 'Approved · not reserved', tone: '#047857', bg: '#ECFDF5', icon: 'check', msg: 'Your request is approved but not reserved yet. Upload your cashier payment receipt using this tracker.' },
+        approved:    { title: 'Request approved', label: 'Approved · not reserved', tone: '#047857', bg: '#ECFDF5', icon: 'check', msg: 'Download the completed form, take it to the cashier to pay, then upload your receipt here for GSU to verify.' },
         ongoing:     { title: 'In progress', label: 'Ongoing', tone: '#1D4ED8', bg: '#EFF6FF', icon: 'play', msg: 'Your request is approved and being processed for your schedule.' },
         rescheduled: { title: 'Moved to a new schedule', label: 'Rescheduled', tone: '#4338CA', bg: '#EEF2FF', icon: 'swap', msg: 'Your booking was moved to a new date or time. Check the details below.' },
         cancelled:   { title: 'Request cancelled', label: 'Cancelled', tone: '#475569', bg: '#F1F5F9', icon: 'x', msg: 'This request was cancelled. Submit a new request if you still need the venue.' }
@@ -385,7 +362,7 @@ document.addEventListener('DOMContentLoaded', function () {
     let message = s.msg;
     const approvedStatus = ['approved', 'reserved', 'rescheduled'].includes(result.status);
     if (kind === 'FM' && result.status === 'approved' && result.payment_status === 'pending_payment') {
-      message = 'Your request is approved but not reserved. Upload your cashier payment receipt using this tracker.';
+      message = 'Download the completed form, take it to the cashier to pay, then upload your receipt here for GSU to verify.';
     } else if (kind === 'FM' && approvedStatus && result.payment_status === 'payment_uploaded') {
       message = 'Your request is approved but not reserved. GSU received your cashier receipt and is verifying it.';
     } else if (kind === 'FM' && approvedStatus && result.payment_status === 'payment_verified') {
@@ -407,7 +384,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const paymentLabels = { not_required: 'Not required', pending_payment: 'Awaiting cashier receipt', payment_uploaded: 'Payment being confirmed', payment_verified: 'Payment verified' };
     const peso = n => '₱ ' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     // Same venue total as the approved PDF; "Amount due" only while the receipt is still owed
-    const amountRow = kind === 'FM' && result.amount_due != null
+    const amountRow = kind === 'FM' && approvedStatus && result.amount_due != null
       ? [[result.payment_status === 'pending_payment' ? 'Amount due' : 'Venue fee', peso(result.amount_due)]]
       : [];
     const rows = (kind === 'RM'
@@ -417,7 +394,7 @@ document.addEventListener('DOMContentLoaded', function () {
           ...(kind === 'BK' ? [['Purpose', result.purpose]] : []),
           ['Date', result.date],
           ['Time', result.time],
-          ...(kind === 'FM' && result.payment_status ? [['Payment', paymentLabels[result.payment_status] || result.payment_status.replaceAll('_', ' ')]] : []),
+          ...(kind === 'FM' && approvedStatus && result.payment_status ? [['Payment', paymentLabels[result.payment_status] || result.payment_status.replaceAll('_', ' ')]] : []),
           ...amountRow,
           ...(kind === 'FM' && result.status_note ? [['GSU note', result.status_note]] : [])
             ]).filter(r => r[1]);
@@ -501,7 +478,15 @@ document.addEventListener('DOMContentLoaded', function () {
   applyKind();
 
   codeInput.addEventListener('input', function () {
-    codeInput.value = codeInput.value.toUpperCase().replace(/\s+/g, '');
+    const rawCode = codeInput.value.toUpperCase().replace(/\s+/g, '');
+    if (typeSelect.value === 'FM' && !/^FM-\d{4}-/.test(rawCode)) {
+      const characters = rawCode.replace(/^FM-/, '').replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      codeInput.value = characters
+        ? 'FM-' + characters.slice(0, 4) + (characters.length > 4 ? '-' + characters.slice(4) : '')
+        : '';
+    } else {
+      codeInput.value = rawCode;
+    }
     if (codeInput.getAttribute('aria-invalid') === 'true') setError(codeInput, 'ua-track-code-err', '');
   });
   if (lastInput) {
@@ -509,14 +494,13 @@ document.addEventListener('DOMContentLoaded', function () {
       if (lastInput.getAttribute('aria-invalid') === 'true') setError(lastInput, 'ua-track-last-err', '');
     });
   }
-
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     const code = codeInput.value.trim().toUpperCase();
     const last = lastInput ? lastInput.value.trim() : '';
     const kind = typeSelect.value, k = kinds[kind];
     const codePatterns = {
-      FM: /^FM-\d{4}-\d{1,10}$/,
+      FM: /^(?:[A-Z0-9]{8}|[A-Z0-9]{4}-[A-Z0-9]{4}|FM-(?:[A-Z0-9]{8}|[A-Z0-9]{4}-[A-Z0-9]{4}|\d{4}-\d{1,10}(?:-[A-F0-9]{20})?))$/,
       BK: /^BKG-[A-Z0-9-]{10,40}$/,
       RM: /^RM-[A-Z0-9-]{3,40}$/
     };
@@ -528,9 +512,19 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const endpoint = form.dataset.endpoint;
     if (!endpoint) { window.uaShowTicketResult({ kind: kind, status: 'offline', code: code }); return; }
-    const params = new URLSearchParams({ type: kind, code: code });
-    params.set('last_name', last);
-    fetch(endpoint + '?' + params, { headers: { Accept: 'application/json' } })
+    fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-CSRF-TOKEN': form.dataset.csrfToken
+      },
+      body: JSON.stringify({
+        type: kind,
+        code: code,
+        last_name: last
+      })
+    })
       .then(r => r.ok ? r.json() : (r.status === 429 ? { status: 'busy' } : { status: 'notfound' }))
       .then(data => {
         if (data.status === 'needs_last_name' && lastInput) {

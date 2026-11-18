@@ -5,7 +5,7 @@
 @section('content')
 @include('layouts.partials.page-kit')
 @php
-    $venues = \App\Support\VenueRates::all();
+    $venues = \App\Support\VenueRates::publicListings();
     // Split "PhP 15,000.00/day" into amount + unit for the price display
     $splitRate = function ($rate) {
         $rest = trim(preg_replace('/^PhP\s*/', '', $rate));

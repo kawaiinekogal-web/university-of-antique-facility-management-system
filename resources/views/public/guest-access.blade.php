@@ -9,7 +9,7 @@
 @section('content')
 @php
     // Official rates (shared with the rates page and the request form)
-    $rates = collect(\App\Support\VenueRates::all());
+    $rates = collect(\App\Support\VenueRates::publicListings());
     $featured = $rates->filter(fn ($v) => !str_contains($v['rate'], '/head'))->take(6);
     $price = function ($rate) {
         $rest = trim(preg_replace('/^PhP\s*/', '', $rate));
@@ -49,7 +49,7 @@
                 <figcaption><strong>PaghiUsA Hall</strong><span>Up to 600 guests</span></figcaption>
             </figure>
             <figure class="gx-photo gx-photo--2">
-                <img src="{{ asset('img/facilities/grand-stand.jpg') }}" alt="">
+                <img src="{{ asset('img/facilities/track_oval.jpg') }}" alt="">
                 <figcaption><strong>Track Oval</strong><span>Sports & outdoor events</span></figcaption>
             </figure>
             <figure class="gx-photo gx-photo--3">

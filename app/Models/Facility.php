@@ -30,10 +30,15 @@ class Facility extends Model
         'busalian'   => 'busalian-hall.jpg',
         'paghiusa'   => 'paghiusa-hall.jpg',
         'tiripunan'  => 'tiripunan-hall.jpg',
+        'balaynijuan' => 'balay_ni_juan.jpg',
         'grandstand' => 'grand-stand.jpg',
-        'trackoval'  => 'grand-stand.jpg',
+        'trackoval'  => 'track_oval.jpg',
+        'ehub'       => 'e-hub.jpg',
         'newavr'     => 'new-avr.jpg',
-        'avr'        => 'avr.jpg',
+        'ceaavr'     => 'cea_avr.png',
+        'ictavr'     => 'ict_avr.jpg',
+        'coveredgym' => 'covered_gym.jpg',
+        'cbaavr'     => 'cmg_avr.png',
     ];
 
     /**
@@ -88,6 +93,23 @@ class Facility extends Model
     {
         return $this->is_active
             && !in_array($this->availability_status, ['unavailable', 'maintenance'], true);
+    }
+
+    public function isAvailableForRental(): bool
+    {
+        $name = preg_replace('/[^a-z0-9]/', '', mb_strtolower($this->name));
+
+        return ! str_contains($name, 'openarea')
+            && ! str_contains($name, 'openspace')
+            && ! str_contains($name, 'classroom');
+    }
+
+    public function scopeForRentalRequests($query)
+    {
+        return $query
+            ->whereRaw("LOWER(name) NOT LIKE '%open%area%'")
+            ->whereRaw("LOWER(name) NOT LIKE '%open%space%'")
+            ->whereRaw("LOWER(name) NOT LIKE '%classroom%'");
     }
 
     public function isOwnedByCollege(string $collegeName): bool

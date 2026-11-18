@@ -35,6 +35,19 @@ class GuestVenueRatesTest extends TestCase
             ->assertSee('Estimated seating capacity: 500-600 persons');
     }
 
+    public function test_public_venue_pages_hide_classrooms_and_open_space(): void
+    {
+        foreach ([route('public.rates'), route('public.guest')] as $url) {
+            $this->get($url)
+                ->assertOk()
+                ->assertDontSee('Class Room/s')
+                ->assertDontSee('Open Space');
+        }
+
+        $this->assertNotNull(\App\Support\VenueRates::find('Open Space'));
+        $this->assertNotNull(\App\Support\VenueRates::find('Class Room/s'));
+    }
+
     public function test_public_request_includes_active_college_linked_venues_but_not_deactivated_venues(): void
     {
         $college = College::create(['name' => 'College of Arts and Sciences']);
