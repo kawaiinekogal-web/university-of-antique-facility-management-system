@@ -12,7 +12,7 @@
             @elseif (($details['payment_status'] ?? null) === 'payment_verified')
                 <p>Your request was approved and your payment is verified, but it is not reserved yet. GSU will email you after making the reservation decision.</p>
             @else
-                <p>Your request was approved, but it is not reserved yet. Use the tracker to submit your cashier payment receipt. GSU will verify it and email you again with the reservation decision.</p>
+                <p>Your request was approved, but it is not reserved yet. Use the tracker to download the completed Guest Facilities and Utilization Form, take it to the cashier to pay, then upload the cashier receipt image or PDF. GSU will verify it and email you again with the reservation decision.</p>
             @endif
             @break
         @case('booked')
@@ -63,7 +63,7 @@
         <p>Reported payment amount: ₱{{ number_format((float) $details['payment_amount'], 2) }}</p>
     @endif
 
-    <p>Track your request at <a href="{{ route('home') }}#track">the UA Facility Management System</a> using your tracking code and last name ({{ $lastName }}).</p>
+    <p>Track your request at <a href="{{ route('home') }}#track">the UA Facility Management System</a> using your tracking code.</p>
     <p>University of Antique<br>General Services Unit</p>
 </body>
 </html>

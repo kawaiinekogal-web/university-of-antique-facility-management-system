@@ -5,15 +5,19 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreUserRequest;
 use App\Models\Booking;
+use App\Models\College;
 use App\Models\FormSubmission;
 use App\Models\MaintenanceTicket;
 use App\Models\User;
 use App\Rules\PersonName;
 use App\Services\AccountDeactivationService;
+use App\Services\InitialAccountAccessService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 
 class UserController extends Controller
 {
@@ -25,6 +29,8 @@ class UserController extends Controller
 
     /** Active admin-team accounts allowed besides the original admin account. */
     public const MAX_ADDED_STAFF = 5;
+
+    private const COLLEGE_ADMIN_TITLE = 'College Admin';
 
     public function index()
     {
@@ -42,7 +48,10 @@ class UserController extends Controller
             'tickets'  => (int) ($tickets[$id] ?? 0),
         ]]);
 
-        $adminTeam = User::whereIn('role', ['admin', 'facility_staff', 'maintenance_staff'])->orderBy('name')->get();
+        $adminTeam = User::whereIn('role', ['admin', 'facility_staff', 'maintenance_staff'])
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
 
         return view('admin.users.index', compact('users', 'history', 'adminTeam') + [
             'systemEmail' => self::SYSTEM_EMAIL,
@@ -53,7 +62,10 @@ class UserController extends Controller
 
     public function create()
     {
-        return view('admin.users.create', ['editUser' => null]);
+        return view('admin.users.create', [
+            'editUser' => null,
+            'colleges' => College::where('is_active', true)->orderBy('name')->get(),
+        ]);
     }
 
     public function store(StoreUserRequest $request)
@@ -65,21 +77,23 @@ class UserController extends Controller
             return $this->staffLimitReached();
         }
 
+        $college = $validated['role'] === 'college_staff' ? $this->resolveCollege($validated) : null;
         $data = [
             'name'     => $validated['name'],
             'last_name' => $validated['last_name'],
             'contact_number' => $validated['contact_number'] ?? null,
             'email'    => $validated['email'],
-            'password' => Hash::make($validated['password']),
+            'password' => Hash::make(\Illuminate\Support\Str::random(48)),
             'role'     => $validated['role'],
         ];
 
-        if (in_array($validated['role'], ['admin', 'facility_staff', 'maintenance_staff'], true)) {
-            $data['position'] = $validated['position'] ?? null;   // title within the admin team
+        if (in_array($validated['role'], ['admin', 'facility_staff', 'maintenance_staff', 'college_staff', 'org_staff'], true)) {
+            $data['position'] = $validated['position'] ?? null;
         }
 
         if ($validated['role'] === 'college_staff') {
-            $data['college_name'] = $validated['college_name'];
+            $data['college_id'] = $college->id;
+            $data['college_name'] = $college->name;
         }
 
         if ($validated['role'] === 'org_staff') {
@@ -90,15 +104,30 @@ class UserController extends Controller
             $data['organization_name'] = $validated['organization_name'];
         }
 
-        User::create($data);
+        $user = DB::transaction(function () use ($validated, $college, $data) {
+            if ($college && $this->isCollegeAdminPosition($validated['position'] ?? null)) {
+                $lockedCollege = College::whereKey($college->id)->lockForUpdate()->firstOrFail();
+                $this->assertCollegeAdminAvailable($lockedCollege);
+            }
+
+            return User::create($data);
+        });
+        app(InitialAccountAccessService::class)->sendSetupLinks($user);
 
         return redirect()->route('admin.users.index')
-            ->with('status', 'User account created successfully.');
+            ->with('status', $user->role === 'guest'
+                ? 'User account created successfully.'
+                : 'User account created. Email verification and password setup links were sent to ' . $user->email . '.');
     }
 
     public function edit(User $user)
     {
-        return view('admin.users.create', ['editUser' => $user]);
+        $colleges = College::where('is_active', true)
+            ->when($user->college_id, fn ($query) => $query->orWhere('id', $user->college_id))
+            ->orderBy('name')
+            ->get();
+
+        return view('admin.users.create', compact('user', 'colleges') + ['editUser' => $user]);
     }
 
     public function update(Request $request, User $user)
@@ -113,7 +142,18 @@ class UserController extends Controller
             'password'          => ['nullable', 'string', 'confirmed', Password::min(8)->max(94)->mixedCase()->symbols()],
             // You can't take away your own admin access (you'd be locked out of this page)
             'role'              => $isSelf ? 'required|in:admin' : 'required|in:admin,college_staff,org_staff,guest',
-            'college_name'      => 'nullable|required_if:role,college_staff|string|max:255',
+            'college_id'        => [
+                Rule::requiredIf(($request->input('role') === 'college_staff') && ! $request->filled('college_name')),
+                'nullable',
+                'integer',
+                Rule::exists('colleges', 'id')->where('is_active', true),
+            ],
+            'college_name'      => [
+                Rule::requiredIf(($request->input('role') === 'college_staff') && ! $request->filled('college_id')),
+                'nullable',
+                'string',
+                'max:255',
+            ],
             'organization_name' => 'nullable|required_if:role,org_staff|string|max:255',
             'position'          => 'nullable|string|max:120',
             'admin_access'      => 'nullable|in:full,facility_staff,maintenance_staff',
@@ -137,33 +177,54 @@ class UserController extends Controller
             return $this->staffLimitReached();
         }
 
-        $user->name           = $validated['name'];
-        $user->last_name      = $validated['last_name'];
-        $user->contact_number = $validated['contact_number'] ?? null;
-        $user->email          = $validated['email'];
-        if (!empty($validated['password'])) {
-            $user->password = Hash::make($validated['password']);
-        }
+        $emailChanged = $user->email !== $validated['email'];
+        $passwordChanged = ! empty($validated['password']);
+        $college = $validated['role'] === 'college_staff' ? $this->resolveCollege($validated) : null;
+        $needsVerification = $validated['role'] !== 'guest'
+            && ($emailChanged || $user->role === 'guest');
 
-        // Unit follows the role; a changed college name drops the old college link so the account moves with it
-        $newCollege = $validated['role'] === 'college_staff' ? ($validated['college_name'] ?? null) : null;
-        if ($newCollege !== $user->college_name) {
-            $user->college_id = null;
+        DB::transaction(function () use ($user, $validated, $college, $emailChanged, $passwordChanged, $needsVerification) {
+            if ($college && $this->isCollegeAdminPosition($validated['position'] ?? null)) {
+                $lockedCollege = College::whereKey($college->id)->lockForUpdate()->firstOrFail();
+                $this->assertCollegeAdminAvailable($lockedCollege, $user->id);
+            }
+
+            $user->name           = $validated['name'];
+            $user->last_name      = $validated['last_name'];
+            $user->contact_number = $validated['contact_number'] ?? null;
+            $user->email          = $validated['email'];
+            if ($passwordChanged) {
+                $user->password = Hash::make($validated['password']);
+            }
+
+            if (in_array($validated['role'], ['admin', 'facility_staff', 'maintenance_staff', 'college_staff', 'org_staff'], true)) {
+                $user->position = $validated['position'] ?? null;
+            } else {
+                $user->position = null;
+            }
+            $user->role              = $validated['role'];
+            $user->college_id        = $college?->id;
+            $user->college_name      = $college?->name;
+            $user->organization_name = in_array($validated['role'], ['org_staff', 'guest'], true) ? ($validated['organization_name'] ?? null) : null;
+            if ($emailChanged || $needsVerification) {
+                $user->requires_email_verification = $user->role !== 'guest';
+                $user->email_verified_at = null;
+            }
+            $user->save();
+        });
+        if ($passwordChanged) {
+            app(InitialAccountAccessService::class)->sendPasswordResetLink($user);
         }
-        // Admins get their admin-team title here; college/org positions are managed by that unit's head,
-        // so they're kept unless the account moves between admin and a unit
-        if (in_array($validated['role'], ['admin', 'facility_staff', 'maintenance_staff'], true)) {
-            $user->position = $validated['position'] ?? null;
-        } elseif ($user->role !== $validated['role']) {
-            $user->position = null;
+        if ($needsVerification) {
+            $user->sendEmailVerificationNotification();
         }
-        $user->role              = $validated['role'];
-        $user->college_name      = $newCollege;
-        $user->organization_name = in_array($validated['role'], ['org_staff', 'guest'], true) ? ($validated['organization_name'] ?? null) : null;
-        $user->save();
 
         return redirect()->route('admin.users.index')
-            ->with('status', 'Account updated for ' . $user->name . '.');
+            ->with('status', $needsVerification
+                ? 'Account updated. A new verification link was sent to ' . $user->email . ($passwordChanged ? ' and a password reset link was emailed.' : '.')
+                : ($passwordChanged
+                    ? 'Account updated and a password reset link was sent to ' . $user->email . '.'
+                    : 'Account updated for ' . $user->name . '.'));
     }
 
     /** How many more admin-team accounts can be added; deactivated accounts free their slot. */
@@ -193,6 +254,48 @@ class UserController extends Controller
         return $validated['role'] === 'admin' && in_array($access, ['facility_staff', 'maintenance_staff'], true)
             ? $access
             : $validated['role'];
+    }
+
+    private function resolveCollege(array $validated): College
+    {
+        if (! empty($validated['college_id'])) {
+            return College::where('is_active', true)->findOrFail($validated['college_id']);
+        }
+
+        $name = trim((string) ($validated['college_name'] ?? ''));
+        $college = College::whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($name)])->first();
+        if ($college && ! $college->is_active) {
+            abort(422, 'This college is disabled. Choose an active college.');
+        }
+
+        return $college ?? College::create(['name' => $name, 'short_name' => $name, 'is_active' => true]);
+    }
+
+    private function isCollegeAdminPosition(?string $position): bool
+    {
+        return strcasecmp(trim((string) $position), self::COLLEGE_ADMIN_TITLE) === 0;
+    }
+
+    private function assertCollegeAdminAvailable(College $college, ?int $exceptUserId = null): void
+    {
+        $exists = User::query()
+            ->where('role', 'college_staff')
+            ->whereRaw('LOWER(TRIM(position)) = ?', [mb_strtolower(self::COLLEGE_ADMIN_TITLE)])
+            ->where(function ($query) use ($college) {
+                $query->where('college_id', $college->id)
+                    ->orWhere(function ($legacy) use ($college) {
+                        $legacy->whereNull('college_id')
+                            ->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim($college->name))]);
+                    });
+            })
+            ->when($exceptUserId !== null, fn ($query) => $query->whereKeyNot($exceptUserId))
+            ->exists();
+
+        if ($exists) {
+            throw ValidationException::withMessages([
+                'position' => 'This college already has a College Admin. Edit or reassign that account first.',
+            ]);
+        }
     }
 
     public function deactivate(User $user)

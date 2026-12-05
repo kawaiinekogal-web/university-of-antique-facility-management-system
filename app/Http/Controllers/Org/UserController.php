@@ -30,7 +30,7 @@ class UserController extends Controller
         $me = auth()->user();
 
         return $me->organization_name
-            ? $query->where('organization_name', $me->organization_name)
+            ? $query->whereRaw('LOWER(TRIM(organization_name)) = ?', [mb_strtolower(trim($me->organization_name))])
             : $query->whereKey($me->id); // no organization set: only yourself
     }
 

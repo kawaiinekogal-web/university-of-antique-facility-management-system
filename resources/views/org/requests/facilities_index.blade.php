@@ -96,7 +96,7 @@
                         <p class="creq-purpose">{{ Str::limit($submission->payload['purpose'] ?? '-', 80) }}</p>
                         <p class="creq-meta">
                             <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>{{ $submission->payload['date_activity'] ?? '-' }}@if (!empty($submission->payload['date_end'])) → {{ $submission->payload['date_end'] }}@endif</span>
-                            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{{ $submission->payload['time_range']['start'] ?? '-' }} - {{ $submission->payload['time_range']['end'] ?? '-' }}</span>
+                            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{{ !empty($submission->payload['daily_schedules']) ? 'Varies by day' : (($submission->payload['time_range']['start'] ?? '-') . ' - ' . ($submission->payload['time_range']['end'] ?? '-')) }}</span>
                         </p>
                     </div>
 

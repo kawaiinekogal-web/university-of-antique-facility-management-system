@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\GuestRequestTrackingNumber;
 use App\Models\Facility;
 use App\Models\FormSubmission;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -34,18 +35,31 @@ class PublicRequestOwnershipTest extends TestCase
             }
         });
 
-        $response = $this->post('/request-facility', [
+        $response = $this->withSession([
+            'guest_email_verification' => [
+                'email' => 'guest@example.test',
+                'code' => '123456',
+                'expires_at' => now()->addMinutes(10)->timestamp,
+            ],
+        ])->post('/request-facility', [
             'client_name' => 'Maria Jo', 'last_name' => 'Dela Cruz', 'contact_number' => '0917-123-4567',
-            'email' => 'guest@example.test', 'organization' => 'Community Partner',
+            'email' => 'guest@example.test', 'email_verification_code' => '123456', 'organization' => 'Community Partner',
             'noted_signatory_id' => 'custom', 'noted_signatory_custom' => 'Barangay Captain',
             'street_address' => 'Purok 3', 'barangay' => 'Bahuyan', 'city_municipality' => 'Barbaza',
             'province' => 'Antique', 'country' => 'Philippines',
             'date_activity' => now()->addDays(40)->toDateString(), 'start_time' => '09:00', 'end_time' => '10:00',
-            'facility_ids' => [$facility->id], 'purpose' => 'Community assembly', 'number_of_persons' => 50,
+            'facility_ids' => [$facility->id], 'purpose' => str_pad('Community assembly', 100, ' details'), 'number_of_persons' => 50,
         ]);
 
         $mine = FormSubmission::where('payload->email', 'guest@example.test')->firstOrFail();
         $response->assertRedirect(route('public.request.submitted', $mine));
+        $this->get(route('public.request.submitted', $mine))
+            ->assertOk()
+            ->assertSee($mine->ticket_code);
+        Mail::assertSent(GuestRequestTrackingNumber::class, fn (GuestRequestTrackingNumber $mail) =>
+            $mail->hasTo('guest@example.test')
+            && $mail->trackingCode === $mine->ticket_code
+        );
         $this->assertNotSame($concurrent->id, $mine->id);
         $this->assertSame(['client_name' => 'Other Guest', 'email' => 'other@example.test'], $concurrent->fresh()->payload);
         $this->assertSame([$mine->id], session('public_ticket_ids'));

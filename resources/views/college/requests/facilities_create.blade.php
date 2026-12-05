@@ -35,7 +35,7 @@
 
 
     <div class="pk-form-layout">
-        <form method="POST" action="{{ route('college.requests.facilities.store') }}" class="pk-form-card" id="request-form" enctype="multipart/form-data">
+        <form method="POST" action="{{ route('college.requests.facilities.store') }}" class="pk-form-card" id="request-form" enctype="multipart/form-data" data-form-wizard>
             @include('partials.form-errors', ['form' => 'request-form'])
             @csrf
 
@@ -63,6 +63,10 @@
                     <div class="pp-block">
                         <p class="pp-title"><span class="pp-title-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>Who will note it?</p>
                         <p class="pp-sub">Pick who signs as "Noted by". Your team's officers are listed first. You can skip this.</p>
+                        <label class="pk-check u-mb-8">
+                            <input type="checkbox" name="noted_signatory_na" id="noted-signatory-na" value="1" @checked(old('noted_signatory_na'))>
+                            <span>Not applicable — use {{ auth()->user()->name }} as “Noted by”</span>
+                        </label>
                         <div class="sg-grid" role="radiogroup" aria-label="Noted by">
                             @foreach ($signatoryCards as $i => $card)
                                 @php $initials = collect(preg_split('/\s+/', trim($card['name'])))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode(''); @endphp

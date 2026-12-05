@@ -351,7 +351,7 @@
       <tr>
         <td>Purpose</td>
         <td>
-          <input type="text" name="purpose" required placeholder="Describe the purpose of the activity" value="{{ old('purpose') }}">
+          <input type="text" name="purpose" required minlength="100" maxlength="500" placeholder="Describe the purpose in at least 100 characters" value="{{ old('purpose') }}">
           @error('purpose') <div class="error">{{ $message }}</div> @enderror
         </td>
       </tr>

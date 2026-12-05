@@ -31,6 +31,7 @@ class FormController extends Controller
         // Facility request dropdown:
         // - allow all GSU-owned and College-owned facilities
         $coreFacilities = Facility::where('is_active', true)
+            ->forRentalRequests()
             ->where(function ($q) {
                 $q->where('owner_type', 'gsu')
                   ->orWhere('owner_type', 'college');
@@ -40,6 +41,7 @@ class FormController extends Controller
 
         // Also get a list of facilities specific to the user's college to display as a hint
         $collegeFacilities = Facility::where('is_active', true)
+            ->forRentalRequests()
             ->where('owner_type', 'college')
             ->where('owner_college', $user->college_name)
             ->orderBy('name')
@@ -78,8 +80,8 @@ class FormController extends Controller
     {
         $user = Auth::user();
 
-        $notedName = null;
-        if ($request->filled('noted_signatory_id') && $request->input('noted_signatory_id') !== 'custom') {
+        $notedName = $request->boolean('noted_signatory_na') ? $user->name : null;
+        if (! $request->boolean('noted_signatory_na') && $request->filled('noted_signatory_id') && $request->input('noted_signatory_id') !== 'custom') {
             [$type, $id] = explode(':', $request->input('noted_signatory_id')) + [null, null];
             if ($id && $type === 'user') {
                 // A member of the college's team (Users page) who holds a position
@@ -94,7 +96,7 @@ class FormController extends Controller
                 }
                 $notedName = $signatory->name;
             }
-        } elseif ($request->filled('noted_signatory_custom')) {
+        } elseif (! $request->boolean('noted_signatory_na') && $request->filled('noted_signatory_custom')) {
             $notedName = $request->input('noted_signatory_custom');
         }
 
@@ -106,6 +108,9 @@ class FormController extends Controller
 
         if ($submission) {
             $payload = $submission->payload ?? [];
+            $payload['noted_signatory_id'] = $request->boolean('noted_signatory_na')
+                ? 'na'
+                : $request->input('noted_signatory_id');
             $payload['noted_signatory_name'] = $notedName;
             $payload['noted_datetime']       = $notedDatetime;
             $submission->payload = $payload;
@@ -124,9 +129,18 @@ class FormController extends Controller
         $rank = ['dean' => 0, 'program head' => 1];
 
         return User::where('role', 'college_staff')
-            ->where(fn ($q) => $user->college_id
-                ? $q->where('college_id', $user->college_id)
-                : $q->where('college_name', $user->college_name))
+            ->where(function ($query) use ($user) {
+                if ($user->college_id) {
+                    $query->where('college_id', $user->college_id);
+                    if ($user->college_name) {
+                        $query->orWhere(fn ($nameQuery) => $nameQuery
+                            ->whereNull('college_id')
+                            ->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim($user->college_name))]));
+                    }
+                } else {
+                    $query->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim((string) $user->college_name))]);
+                }
+            })
             ->whereNotNull('position')
             ->where('position', '!=', '')
             ->orderBy('name')

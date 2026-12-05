@@ -46,7 +46,7 @@ class CollegeSignatoryScopeTest extends TestCase
 
         return [
             'date_activity' => now()->addDays(40)->toDateString(), 'start_time' => '09:00', 'end_time' => '10:00',
-            'facility_ids' => [$facility->id], 'purpose' => 'Signatory scope test', 'number_of_persons' => 20,
+            'facility_ids' => [$facility->id], 'purpose' => str_pad('Signatory scope test', 100, ' details'), 'number_of_persons' => 20,
             'noted_signatory_id' => $notedBy,
         ];
     }

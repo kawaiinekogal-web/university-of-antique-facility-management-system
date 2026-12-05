@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\College;
 use App\Models\Facility;
 use App\Models\FormSubmission;
 use App\Models\User;
@@ -39,6 +40,30 @@ class AccountUnitTest extends TestCase
             ->assertSessionHasErrors(['account_unit' => "Your account has no college name yet, so this request can't be filed. Ask the GSU administrator to add your college to your account."]);
     }
 
+    public function test_admin_can_save_college_department_and_org_position(): void
+    {
+        $admin = $this->user('admin');
+        $college = College::create(['name' => 'Test College ' . uniqid(), 'is_active' => true]);
+
+        $collegeAccount = [
+            'name' => 'College', 'last_name' => 'Head', 'email' => 'college-' . uniqid() . '@example.test',
+            'role' => 'college_staff', 'college_id' => $college->id, 'position' => 'Dean',
+        ];
+        $this->actingAs($admin)->post(route('admin.users.store'), $collegeAccount)
+            ->assertSessionHasNoErrors()
+            ->assertRedirect();
+        $this->assertSame('Dean', User::where('email', $collegeAccount['email'])->firstOrFail()->position);
+
+        $orgAccount = [
+            'name' => 'Org', 'last_name' => 'Head', 'email' => 'org-' . uniqid() . '@example.test',
+            'role' => 'org_staff', 'organization_name' => 'Student Council', 'position' => 'Governor',
+        ];
+        $this->actingAs($admin)->post(route('admin.users.store'), $orgAccount)
+            ->assertSessionHasNoErrors()
+            ->assertRedirect();
+        $this->assertSame('Governor', User::where('email', $orgAccount['email'])->firstOrFail()->position);
+    }
+
     public function test_admin_cannot_create_or_save_a_college_or_org_account_without_its_unit(): void
     {
         $admin = $this->user('admin');
@@ -73,7 +98,7 @@ class AccountUnitTest extends TestCase
 
         return [
             'date_activity' => now()->addDays(40)->toDateString(), 'start_time' => '09:00', 'end_time' => '10:00',
-            'facility_ids' => [$facility->id], 'purpose' => 'Unit test request', 'number_of_persons' => 20,
+            'facility_ids' => [$facility->id], 'purpose' => str_pad('Unit test request', 100, ' details'), 'number_of_persons' => 20,
         ];
     }
 

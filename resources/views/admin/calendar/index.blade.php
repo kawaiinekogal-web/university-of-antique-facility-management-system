@@ -36,7 +36,7 @@
         </div>
         <div class="pk-stat">
             <div>
-                <p class="pk-stat-label">Facilities booked</p>
+                <p class="pk-stat-label">Facilities with reservations</p>
                 <p class="pk-stat-value">{{ $venuesBooked }} <span class="pk-stat-of">/ {{ count($facilityCounts) }}</span></p>
                 <p class="pk-stat-hint">With at least one reservation</p>
             </div>

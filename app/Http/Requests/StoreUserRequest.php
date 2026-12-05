@@ -4,7 +4,7 @@ namespace App\Http\Requests;
 
 use App\Rules\PersonName;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\Rule;
 
 class StoreUserRequest extends FormRequest
 {
@@ -20,11 +20,21 @@ class StoreUserRequest extends FormRequest
             'last_name'         => ['required', 'string', 'max:120', new PersonName],
             'contact_number'    => ['nullable', 'string', 'regex:/^\d{4}-?\d{3}-?\d{4}$/'],
             'email'             => 'required|email|unique:users,email',
-            'password'          => ['required', 'string', 'confirmed', Password::min(8)->max(94)->mixedCase()->symbols()],
             'role'              => 'required|in:admin,college_staff,org_staff,guest',
             'admin_access'      => 'nullable|in:full,facility_staff,maintenance_staff', // access level under the Admin role
             // A college / org account's requests are filed under its unit name, so it can't be blank
-            'college_name'      => 'nullable|required_if:role,college_staff|string|max:255',
+            'college_id'        => [
+                Rule::requiredIf($this->input('role') === 'college_staff' && ! $this->filled('college_name')),
+                'nullable',
+                'integer',
+                Rule::exists('colleges', 'id')->where('is_active', true),
+            ],
+            'college_name'      => [
+                Rule::requiredIf($this->input('role') === 'college_staff' && ! $this->filled('college_id')),
+                'nullable',
+                'string',
+                'max:255',
+            ],
             'organization_name' => 'nullable|required_if:role,org_staff|string|max:255',
             'position'          => 'nullable|string|max:120',
         ];

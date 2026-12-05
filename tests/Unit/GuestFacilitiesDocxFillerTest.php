@@ -24,12 +24,23 @@ class GuestFacilitiesDocxFillerTest extends TestCase
             $documentText = $this->documentText($docxPath);
 
             $this->assertStringContainsString('Name: Alex Guest', $documentText);
+            $this->assertStringContainsString('Ctrl. No.: FM-TEST-00001', $documentText);
             $this->assertStringContainsString('Contact No.: 0912-345-6789', $documentText);
             $this->assertStringContainsString('Facility: Busalian Hall', $documentText);
             $this->assertStringContainsString('Email: alex@example.com', $documentText);
             $this->assertStringContainsString('Purpose: Community event', $documentText);
-            $this->assertStringContainsString('Immediate Head Riley Head', $documentText);
             $this->assertStringContainsString('₱ 10,000.00', $documentText);
+            $paragraphs = $this->documentParagraphs($docxPath);
+            $signatureLabel = array_search('Client/Representative Printed Name & Signature', $paragraphs, true);
+            $notedLabel = array_search('Immediate Head', $paragraphs, true);
+            $this->assertNotFalse($signatureLabel);
+            $this->assertNotFalse($notedLabel);
+            $this->assertSame('Alex Guest', $paragraphs[$signatureLabel - 1]);
+            $this->assertSame('Riley Head', $paragraphs[$notedLabel - 1]);
+            $controlParagraph = $this->paragraphData($docxPath, 'Ctrl. No.:');
+            $this->assertTrue($controlParagraph['has_bottom_border']);
+            $this->assertFalse($controlParagraph['has_tab']);
+            $this->assertTrue($this->paragraphData($docxPath, 'Alex Guest', true)['has_bottom_border']);
         } finally {
             @unlink($docxPath);
         }
@@ -48,6 +59,7 @@ class GuestFacilitiesDocxFillerTest extends TestCase
 
         try {
             $this->assertSame('application/pdf', $response->headers->get('Content-Type'));
+            $this->assertStringStartsWith('attachment;', $response->headers->get('Content-Disposition'));
             $this->assertStringStartsWith('%PDF-', file_get_contents($pdfPath));
         } finally {
             @unlink($pdfPath);
@@ -86,6 +98,11 @@ class GuestFacilitiesDocxFillerTest extends TestCase
 
     private function documentText(string $docxPath): string
     {
+        return implode('', $this->documentParagraphs($docxPath));
+    }
+
+    private function documentParagraphs(string $docxPath): array
+    {
         $archive = new ZipArchive();
         $this->assertTrue($archive->open($docxPath) === true);
         $xml = $archive->getFromName('word/document.xml');
@@ -96,9 +113,39 @@ class GuestFacilitiesDocxFillerTest extends TestCase
         $xpath = new DOMXPath($document);
         $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
 
-        return implode('', array_map(
-            fn ($node) => $node->nodeValue,
-            iterator_to_array($xpath->query('//w:t'))
-        ));
+        return array_map(
+            fn ($paragraph) => implode('', array_map(
+                fn ($node) => $node->nodeValue,
+                iterator_to_array($xpath->query('.//w:t', $paragraph))
+            )),
+            iterator_to_array($xpath->query('//w:p'))
+        );
+    }
+
+    private function paragraphData(string $docxPath, string $search, bool $exact = false): array
+    {
+        $archive = new ZipArchive();
+        $this->assertTrue($archive->open($docxPath) === true);
+        $xml = $archive->getFromName('word/document.xml');
+        $archive->close();
+
+        $document = new DOMDocument();
+        $document->loadXML($xml, LIBXML_NONET);
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
+        foreach ($xpath->query('//w:p') as $paragraph) {
+            $text = implode('', array_map(
+                fn ($node) => $node->nodeValue,
+                iterator_to_array($xpath->query('.//w:t', $paragraph))
+            ));
+            if ($exact ? $text === $search : str_contains($text, $search)) {
+                return [
+                    'has_bottom_border' => $xpath->query('./w:pPr/w:pBdr/w:bottom', $paragraph)->length > 0,
+                    'has_tab' => $xpath->query('.//w:tab', $paragraph)->length > 0,
+                ];
+            }
+        }
+
+        $this->fail('Could not find paragraph containing ' . $search);
     }
 }

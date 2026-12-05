@@ -74,7 +74,7 @@ class DashboardController extends Controller
             $maintenanceStats = [
                 'pending' => MaintenanceTicket::where('status', 'pending')->count(),
                 'notified' => MaintenanceTicket::where('status', 'notified')->count(),
-                'ongoing' => MaintenanceTicket::where('status', 'ongoing')->count(),
+                'ongoing' => MaintenanceTicket::whereIn('status', ['ongoing', 'awaiting_confirmation'])->count(),
                 'success' => MaintenanceTicket::where('status', 'success')->count(),
                 'replacement' => MaintenanceTicket::where('status', 'replacement')->count(),
             ];

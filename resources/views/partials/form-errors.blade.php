@@ -28,6 +28,10 @@
     form.noValidate = true; // our summary replaces the browser's one-field-at-a-time bubbles
 
     const fieldFor = key => {
+        const dailyVenue = /^daily_schedules\.(\d+)\.facility_ids$/.exec(key);
+        if (dailyVenue) {
+            return form.querySelector(`[name="daily_schedules[${dailyVenue[1]}][facility_ids][]"]`);
+        }
         const [base, ...rest] = key.split('.');
         const bracketed = base + rest.map(part => `[${part}]`).join('');
         return form.querySelector(`[id="${CSS.escape(key)}"]`)
@@ -56,7 +60,7 @@
         return `${label}: ${el.validationMessage}`;
     };
     // Where a field's message goes; a message the server already printed under the field is reused, not doubled
-    const holderFor = el => el.closest('[role="radiogroup"]')?.parentElement || el.closest('.vb-grid')?.parentElement || el.closest('.pk-field') || el.parentElement;
+    const holderFor = el => el.closest('[data-daily-venue-group]') || el.closest('[role="radiogroup"]')?.parentElement || el.closest('.vb-grid')?.parentElement || el.closest('.pk-field') || el.parentElement;
 
     const clearField = key => {
         form.querySelectorAll(`[data-client-error="${CSS.escape(key)}"]`).forEach(p => p.remove());
@@ -125,12 +129,35 @@
             seen.add(key);
             entries.push({ key, message: messageFor(el), el });
         });
-        const venues = [...form.querySelectorAll('input[name="facility_ids[]"]')];
-        if (venues.length && !venues.some(box => box.checked)) {
-            entries.push({ key: 'facility_ids', message: 'Select at least one venue.', el: venues.find(box => !box.disabled) });
-            const note = document.getElementById('facility-selection-error');
-            if (note) note.hidden = false;
+        const dailyVenueGroups = [...form.querySelectorAll('[data-daily-venue-group]')];
+        if (dailyVenueGroups.length) {
+            dailyVenueGroups.forEach(group => {
+                const boxes = [...group.querySelectorAll('input[type="checkbox"]')];
+                if (!boxes.some(box => box.checked)) {
+                    const key = `daily_schedules.${group.dataset.dailyVenueGroup}.facility_ids`;
+                    entries.push({ key, message: 'Select at least one venue for this day.', el: boxes.find(box => !box.disabled) });
+                    group.querySelector('[data-venue-error]')?.removeAttribute('hidden');
+                }
+            });
+        } else {
+            const venues = [...form.querySelectorAll('input[name="facility_ids[]"]')];
+            if (venues.length && !venues.some(box => box.checked)) {
+                entries.push({ key: 'facility_ids', message: 'Select at least one venue.', el: venues.find(box => !box.disabled) });
+                const note = document.getElementById('facility-selection-error');
+                if (note) note.hidden = false;
+            }
         }
+        form.querySelectorAll('.daily-schedule-card').forEach(card => {
+            const start = card.querySelector('[name$="[start_time]"]');
+            const end = card.querySelector('[name$="[end_time]"]');
+            if (start?.value && end?.value && end.value <= start.value) {
+                entries.push({
+                    key: `daily_schedules.${card.dataset.scheduleIndex}.end_time`,
+                    message: 'The end time must be later than the start time.',
+                    el: end,
+                });
+            }
+        });
         if (!entries.length) return;
         // List problems in the order the fields appear on the page
         entries.sort((a, b) => a.el && b.el && (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
@@ -147,8 +174,22 @@
         const el = event.target;
         if (!el.name || !el.matches('input, select, textarea')) return;
         const key = keyOf(el);
+        const dailyCard = el.closest('.daily-schedule-card');
+        if (dailyCard && (el.name.endsWith('[start_time]') || el.name.endsWith('[end_time]'))) {
+            const start = dailyCard.querySelector('[name$="[start_time]"]');
+            const end = dailyCard.querySelector('[name$="[end_time]"]');
+            if (start?.value && end?.value && end.value > start.value) {
+                clearField(`daily_schedules.${dailyCard.dataset.scheduleIndex}.end_time`);
+            }
+        }
         if (key === 'facility_ids') {
             if (form.querySelector('input[name="facility_ids[]"]:checked')) clearField(key);
+        } else if (/^daily_schedules\.\d+\.facility_ids$/.test(key)) {
+            const group = el.closest('[data-daily-venue-group]');
+            if (group?.querySelector('input[type="checkbox"]:checked')) {
+                group.querySelector('[data-venue-error]')?.setAttribute('hidden', '');
+                clearField(key);
+            }
         } else if (el.checkValidity()) {
             clearField(key);
         }
@@ -159,10 +200,19 @@
     // After a failed server submit: mark each field and bring the summary into view
     // (deferred: this script sits at the top of the form, before the fields exist)
     const keys = Object.keys(serverErrors);
+    let serverErrorsMarked = false;
     const markServerErrors = () => {
-        keys.forEach(key => showField(key, serverErrors[key], fieldFor(key)));
-        reveal();
+        if (serverErrorsMarked) return;
+        const fields = keys.map(key => fieldFor(key));
+        keys.forEach((key, index) => showField(key, serverErrors[key], fields[index]));
+        if (fields.every(Boolean)) {
+            serverErrorsMarked = true;
+            reveal();
+        }
     };
-    if (keys.length) document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', markServerErrors) : markServerErrors();
+    if (keys.length) {
+        form.addEventListener('form:fields-ready', markServerErrors, { once: true });
+        document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', markServerErrors) : markServerErrors();
+    }
 })();
 </script>

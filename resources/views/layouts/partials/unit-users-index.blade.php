@@ -1,6 +1,6 @@
 {{-- Team list for the College Staff and Organization portals.
      Expects: $users, $prefix ('college' | 'org'), $unitName, $unitNoun ('college' | 'organization'),
-              $canManage (signed-in user is the head), $headIds, $primaryId, $headTitle ('Dean' | 'Governor') --}}
+              $canManage (signed-in user is the head), $headIds, $primaryId, $headTitle ('College Admin' | 'Governor') --}}
 @include('layouts.partials.page-kit')
 
 <div class="pk-page">
@@ -35,6 +35,13 @@
         <span class="pk-section-meta">{{ $users->count() === 1 ? '1 account' : $users->count() . ' accounts' }} · {{ $maxAccounts - $seatsLeft }} of {{ $maxAccounts }} added accounts used</span>
     </div>
 
+    @if ($prefix === 'college' && empty($headIds))
+        <div class="u-mb-4 u-rounded-xl u-border u-border-amber-200 u-bg-amber-50 u-p-4 u-text-sm" role="status">
+            <strong>No active College Admin is assigned to this college.</strong>
+            Ask a GSU administrator to assign one before college staff accounts can be managed.
+        </div>
+    @endif
+
     @if ($users->isNotEmpty())
         <div class="pk-table-wrap">
             <table class="pk-table">
@@ -62,6 +69,9 @@
                                     <span class="u-minw-0">
                                         <span class="pk-strong">{{ $user->name }}@if ($isMe) <span class="uu-you">You</span>@endif</span>
                                         <span class="usr-email">{{ $user->email }}</span>
+                                        @if ($user->requires_email_verification && ! $user->hasVerifiedEmail())
+                                            <span class="uu-unverified">Email verification pending</span>
+                                        @endif
                                         @unless ($user->is_active)<span class="uu-inactive">Deactivated</span>@endunless
                                     </span>
                                 </span>
@@ -109,13 +119,13 @@
             @if ($canManage)
                 Besides your own account, you can have up to {{ $maxAccounts }} active accounts; deactivating one frees a slot.
                 @if ($prefix === 'college')
-                    As College Admin, you can add, edit, deactivate and activate subaccounts for your college. Your own account cannot deactivate itself; GSU access is not needed to manage college subaccounts.
+                    As the GSU-designated College Admin, you can add, edit, deactivate and activate staff accounts for your college only. Your own account cannot deactivate itself, and only GSU admins can appoint a College Admin.
                 @else
                     As the head of your {{ $unitNoun }}, you can add, edit, deactivate and activate accounts. Associated records are preserved. The original {{ $headTitle }} account can only be deactivated by the GSU admin.
                 @endif
             @else
                 @if ($prefix === 'college')
-                    Only the designated College Admin can add, edit, deactivate or activate college subaccounts. You can edit your own account.
+                    Only the GSU-designated College Admin can add, edit, deactivate or activate staff accounts for this college. You can edit your own account.
                 @else
                     Only the {{ $headTitle }} can add, edit, deactivate or activate accounts. You can edit your own account.
                 @endif
@@ -130,6 +140,7 @@
     @endif
     <style>
         .uu-inactive { display: inline-block; margin-top: 4px; padding: 2px 7px; border-radius: 999px; background: #F1F5F9; color: #475569; font-size: 11px; font-weight: 700; }
+        .uu-unverified { display: inline-block; margin-top: 4px; padding: 2px 7px; border-radius: 999px; background: #FEF3C7; color: #92400E; font-size: 11px; font-weight: 700; }
         .uu-btn-off { opacity: .6; cursor: not-allowed; }
         .uu-act.is-good { color: #047857 !important; border-color: #A7F3D0; }
         .uu-act.is-good:hover { border-color: #047857; background: #ECFDF5; }

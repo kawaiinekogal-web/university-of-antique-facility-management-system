@@ -6,6 +6,8 @@
 @include('layouts.partials.page-kit')
 @php
     $venues = \App\Support\VenueRates::publicListings();
+    $facilities = \App\Models\Facility::where('is_active', true)->get();
+    $normalizeName = fn ($name) => preg_replace('/[^a-z0-9]+/', '', strtolower(trim($name)));
     // Split "PhP 15,000.00/day" into amount + unit for the price display
     $splitRate = function ($rate) {
         $rest = trim(preg_replace('/^PhP\s*/', '', $rate));
@@ -43,7 +45,20 @@
     </div>
     <div class="rt-grid">
         @foreach ($venues as $venue)
-            @php $price = $splitRate($venue['rate']); @endphp
+            @php
+                $price = $splitRate($venue['rate']);
+                $venueKeys = array_map($normalizeName, [$venue['name'], ...($venue['aliases'] ?? [])]);
+                $facility = $facilities->first(fn ($item) => in_array($normalizeName($item->name), $venueKeys, true));
+                $galleryImages = array_values(array_unique(array_filter([
+                    $facility?->photo_url ?: ($venue['img'] ? asset('img/facilities/' . $venue['img']) : null),
+                    ...collect($facility?->gallery_images ?? [])->map(fn ($path) => asset('storage/' . $path))->all(),
+                ])));
+                $venueDescription = trim((string) $facility?->description);
+                if ($venueDescription === '' || $normalizeName($venueDescription) === $normalizeName($venue['name'])) {
+                    $capacity = $venue['capacity'] === '-' ? 'No fixed seating capacity' : $venue['capacity'];
+                    $venueDescription = 'Estimated capacity: ' . $capacity . '. Package includes: ' . implode(', ', $venue['package']) . '.';
+                }
+            @endphp
             <article class="rt-card">
                 <div class="rt-media">
                     @if ($venue['img'])
@@ -52,6 +67,11 @@
                         <div class="rt-ph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 10h.01M15 10h.01"/></svg></div>
                     @endif
                     <h3 class="rt-name">{{ $venue['name'] }}</h3>
+                    <button type="button" class="rt-view" data-venue-modal data-name="{{ $venue['name'] }}"
+                        data-gallery='@json($galleryImages)'
+                        data-description="{{ $venueDescription }}">
+                        View facility
+                    </button>
                 </div>
                 <div class="rt-body">
                     <div class="rt-price" aria-label="Rate: {{ $venue['rate'] }}">
@@ -80,7 +100,78 @@
     </div>
 </div>
 
+<dialog class="rt-modal" id="rt-modal" aria-labelledby="rt-modal-title">
+    <button type="button" class="rt-modal-close" data-modal-close aria-label="Close facility details">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div class="rt-modal-gallery">
+        <button type="button" class="rt-gallery-arrow" data-gallery-prev aria-label="Previous photo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <img id="rt-modal-image" src="" alt="">
+        <button type="button" class="rt-gallery-arrow" data-gallery-next aria-label="Next photo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+        <span class="rt-gallery-count" id="rt-gallery-count"></span>
+    </div>
+    <div class="rt-gallery-thumbs" id="rt-gallery-thumbs"></div>
+    <div class="rt-modal-copy">
+        <p class="pk-eyebrow">Venue details</p>
+        <h2 id="rt-modal-title"></h2>
+        <p id="rt-modal-description"></p>
+    </div>
+</dialog>
+
 <script>
+const venueModal = document.getElementById('rt-modal');
+let activeGallery = [];
+let activeGalleryIndex = 0;
+const renderGallery = () => {
+    const image = document.getElementById('rt-modal-image');
+    const count = document.getElementById('rt-gallery-count');
+    const thumbs = document.getElementById('rt-gallery-thumbs');
+    if (!activeGallery.length) {
+        image.hidden = true;
+        count.textContent = 'No photos available yet';
+        thumbs.replaceChildren();
+        return;
+    }
+    image.hidden = false;
+    image.src = activeGallery[activeGalleryIndex];
+    image.alt = document.getElementById('rt-modal-title').textContent + ' photo ' + (activeGalleryIndex + 1);
+    count.textContent = (activeGalleryIndex + 1) + ' / ' + activeGallery.length;
+    thumbs.replaceChildren(...activeGallery.map((src, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'rt-gallery-thumb' + (index === activeGalleryIndex ? ' is-active' : '');
+        button.setAttribute('aria-label', 'View photo ' + (index + 1));
+        const thumb = document.createElement('img');
+        thumb.src = src;
+        thumb.alt = '';
+        button.append(thumb);
+        button.addEventListener('click', () => { activeGalleryIndex = index; renderGallery(); });
+        return button;
+    }));
+};
+document.querySelectorAll('[data-venue-modal]').forEach((button) => {
+    button.addEventListener('click', () => {
+        document.getElementById('rt-modal-title').textContent = button.dataset.name;
+        document.getElementById('rt-modal-description').textContent = button.dataset.description;
+        activeGallery = JSON.parse(button.dataset.gallery || '[]');
+        activeGalleryIndex = 0;
+        renderGallery();
+        venueModal.showModal();
+    });
+});
+document.querySelector('[data-modal-close]').addEventListener('click', () => venueModal.close());
+document.querySelector('[data-gallery-prev]').addEventListener('click', () => {
+    if (activeGallery.length) { activeGalleryIndex = (activeGalleryIndex - 1 + activeGallery.length) % activeGallery.length; renderGallery(); }
+});
+document.querySelector('[data-gallery-next]').addEventListener('click', () => {
+    if (activeGallery.length) { activeGalleryIndex = (activeGalleryIndex + 1) % activeGallery.length; renderGallery(); }
+});
+venueModal.addEventListener('click', (event) => { if (event.target === venueModal) venueModal.close(); });
+
 // Back: return to the previous page on this site, otherwise fall back to the home page
 document.getElementById('rt-back').addEventListener('click', function (e) {
     try {

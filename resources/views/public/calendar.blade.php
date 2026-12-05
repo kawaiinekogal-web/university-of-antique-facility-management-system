@@ -32,8 +32,8 @@
           <div class="cal-nav-pair">
 
             {{-- Navigation uses dynamic route parameter --}}
-            <a href="{{ route($baseRoute, ['month' => $prevMonth]) }}#calendar" class="cal-nav-btn" title="Previous month">&#8249;</a>
-            <a href="{{ route($baseRoute, ['month' => $nextMonth]) }}#calendar" class="cal-nav-btn" title="Next month">&#8250;</a>
+            <a href="{{ route($baseRoute, [...($calendarRouteParams ?? []), 'month' => $prevMonth]) }}#calendar" class="cal-nav-btn" title="Previous month">&#8249;</a>
+            <a href="{{ route($baseRoute, [...($calendarRouteParams ?? []), 'month' => $nextMonth]) }}#calendar" class="cal-nav-btn" title="Next month">&#8250;</a>
 
           </div>
         </div>

@@ -23,18 +23,10 @@ class GuestRequestEmailService
         }
 
         $requesterName = trim((string) ($payload['client_name'] ?? $payload['requester_name'] ?? 'Guest'));
-        $lastName = trim((string) ($payload['requester_last_name'] ?? ''));
-        if ($lastName === '') {
-            $lastName = collect(preg_split('/\s+/', $requesterName))->last() ?? '';
-        }
-        $trackingCode = 'FM-' . ($submission->created_at?->format('Y') ?? now()->format('Y')) . '-'
-            . str_pad((string) $submission->id, 5, '0', STR_PAD_LEFT);
-
         try {
             Mail::to($email)->send(new GuestRequestStatusUpdate(
                 $requesterName,
-                $trackingCode,
-                $lastName,
+                $submission->ticket_code,
                 $event,
                 $details
             ));

@@ -62,4 +62,20 @@ class PublicCalendarController extends Controller
             'selectedDateBookings'  => $selectedDateBookings,
         ]);
     }
+
+    public function facilityCalendar(Request $request, Facility $facility)
+    {
+        abort_unless($facility->is_active, 404);
+        $current = $this->resolveMonth($request);
+        $bookings = app(ReservationCalendarService::class)
+            ->bookingsForMonth($current)
+            ->filter(fn ($booking) => $booking->facilities->contains('id', $facility->id))
+            ->values();
+
+        return view('public.facility-calendar', [
+            'facility' => $facility,
+            'currentMonth' => $current,
+            'days' => $this->groupByDay($bookings),
+        ]);
+    }
 }

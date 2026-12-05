@@ -48,14 +48,20 @@ class OtherEquipmentTest extends TestCase
         $facility = Facility::create(['name' => 'Equipment Save Hall', 'location' => 'Test Campus', 'owner_type' => 'gsu',
             'is_active' => true, 'availability_status' => 'available']);
 
-        $this->post('/request-facility', [
+        $this->withSession([
+            'guest_email_verification' => [
+                'email' => 'equipment@example.test',
+                'code' => '123456',
+                'expires_at' => now()->addMinutes(10)->timestamp,
+            ],
+        ])->post('/request-facility', [
             'client_name' => 'Maria Jo', 'last_name' => 'Dela Cruz', 'contact_number' => '0917-123-4567',
-            'email' => 'equipment@example.test', 'organization' => 'Community Partner',
+            'email' => 'equipment@example.test', 'email_verification_code' => '123456', 'organization' => 'Community Partner',
             'noted_signatory_id' => 'custom', 'noted_signatory_custom' => 'Barangay Captain',
             'street_address' => 'Purok 3', 'barangay' => 'Bahuyan', 'city_municipality' => 'Barbaza',
             'province' => 'Antique', 'country' => 'Philippines',
             'date_activity' => now()->addDays(40)->toDateString(), 'start_time' => '09:00', 'end_time' => '10:00',
-            'facility_ids' => [$facility->id], 'purpose' => 'Community assembly', 'number_of_persons' => 50,
+            'facility_ids' => [$facility->id], 'purpose' => str_pad('Community assembly', 100, ' details'), 'number_of_persons' => 50,
             'other_equipment' => [['name' => 'Projector screen', 'qty' => 2]],
             'equipment_other' => 'Extension cords',
         ])->assertSessionHasNoErrors()->assertRedirect();

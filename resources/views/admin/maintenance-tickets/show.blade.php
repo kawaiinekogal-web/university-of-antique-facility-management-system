@@ -116,7 +116,7 @@
         {{-- Update form --}}
         <section class="rqd-card mtd-form-card">
             <h2 class="rqd-card-title">Update ticket</h2>
-            <p class="rqd-muted">The sender is notified when the status changes.</p>
+            <p class="rqd-muted">Status changes notify the requester. Repair tickets from college staff stay open until they confirm the work is resolved.</p>
 
             <form method="POST" action="{{ route('admin.maintenance-tickets.update', $ticket) }}" class="mtd-form">
                 @csrf
@@ -135,32 +135,25 @@
                     <label for="status" class="pk-label">Current status <span class="pk-req">*</span></label>
                     <select id="status" name="status" required class="pk-input">
                         <option value="notified" disabled @selected($ticket->status === 'notified')>Notified</option>
-                        @foreach (['pending' => 'Pending', 'ongoing' => 'Ongoing', 'success' => 'Success', 'replacement' => 'Replacement'] as $value => $label)
+                        @foreach (['pending' => 'Pending', 'ongoing' => 'Ongoing', 'replacement' => 'Replacement', 'success' => 'Success'] as $value => $label)
                             <option value="{{ $value }}" @selected(old('status', $ticket->status) === $value)>{{ $label }}</option>
                         @endforeach
+                        @if ($ticket->status === 'awaiting_confirmation')
+                            <option value="awaiting_confirmation" selected>Awaiting confirmation</option>
+                        @endif
                     </select>
                 </div>
 
                 @php $isReplacement = old('status', $ticket->status) === 'replacement'; @endphp
-                <div class="pk-field">
-                    <label for="admin_remarks" class="pk-label">
-                        <span data-remarks-label>{{ $isReplacement ? 'Reason for replacement' : 'Update for sender' }}</span>
-                        <span class="pk-req" data-remarks-req @if (! $isReplacement) hidden @endif>*</span>
-                    </label>
-                    <textarea id="admin_remarks" name="admin_remarks" rows="5" maxlength="5000" class="pk-input" @required($isReplacement)
-                        placeholder="{{ $isReplacement ? 'e.g. The compressor is burnt out and the unit is past repair; a new aircon unit is needed.' : 'e.g. Technician scheduled for Monday morning.' }}">{{ old('admin_remarks', $ticket->admin_remarks) }}</textarea>
-                    <p class="pk-help" data-remarks-help>{{ $isReplacement ? 'Required. Explain why it can\'t be repaired and what needs to be replaced. Shown to the sender.' : 'Shown to the sender on their request page.' }}</p>
-                </div>
-
                 <fieldset class="mtd-failure-fields">
-                    <legend class="pk-label">Failure report <span class="u-optional">(required when status is Replacement)</span></legend>
+                    <legend class="pk-label">Replacement details <span class="u-optional">(reason required when status is Replacement)</span></legend>
                     <div class="pk-field">
                         <label for="failure_reason" class="pk-label">Why could it not be fixed?</label>
                         <textarea id="failure_reason" name="failure_reason" rows="3" maxlength="5000" class="pk-input" @required($isReplacement)>{{ old('failure_reason', $ticket->failure_reason) }}</textarea>
                     </div>
                     <div class="pk-field">
                         <label for="resolution_action" class="pk-label">Action taken / feedback</label>
-                        <textarea id="resolution_action" name="resolution_action" rows="3" maxlength="5000" class="pk-input" @required($isReplacement)>{{ old('resolution_action', $ticket->resolution_action) }}</textarea>
+                        <textarea id="resolution_action" name="resolution_action" rows="3" maxlength="5000" class="pk-input">{{ old('resolution_action', $ticket->resolution_action) }}</textarea>
                     </div>
                     <div class="pk-field">
                         <label for="replacement_recommendation" class="pk-label">Replacement recommendation</label>
@@ -190,25 +183,12 @@
 </style>
 
 <script>
-    // Replacement needs a reason: swap the remarks label/help and make it required
     (function () {
         const status = document.getElementById('status');
-        const box = document.getElementById('admin_remarks');
-        if (!status || !box) return;
+        if (!status) return;
         const failureReason = document.getElementById('failure_reason');
-        const resolutionAction = document.getElementById('resolution_action');
-        const label = document.querySelector('[data-remarks-label]');
-        const req = document.querySelector('[data-remarks-req]');
-        const help = document.querySelector('[data-remarks-help]');
         status.addEventListener('change', function () {
-            const on = status.value === 'replacement';
-            box.required = on;
-            if (failureReason) failureReason.required = on;
-            if (resolutionAction) resolutionAction.required = on;
-            req.hidden = !on;
-            label.textContent = on ? 'Reason for replacement' : 'Update for sender';
-            box.placeholder = on ? 'e.g. The compressor is burnt out and the unit is past repair; a new aircon unit is needed.' : 'e.g. Technician scheduled for Monday morning.';
-            help.textContent = on ? 'Required. Explain why it can\'t be repaired and what needs to be replaced. Shown to the sender.' : 'Shown to the sender on their request page.';
+            if (failureReason) failureReason.required = status.value === 'replacement';
         });
     })();
 </script>

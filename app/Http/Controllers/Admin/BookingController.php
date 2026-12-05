@@ -29,8 +29,7 @@ class BookingController extends Controller
 
     public function index(Request $request)
     {
-        $query = Booking::with(['requester', 'facilities'])
-            ->whereIn('status', ['reserved', 'rescheduled', 'cancelled', 'completed', 'pending']);
+        $query = Booking::with(['requester', 'facilities']);
 
         // Filter by status
         if ($request->filled('status')) {
@@ -96,16 +95,13 @@ class BookingController extends Controller
 
     public function storeDirect(Request $request)
     {
-        $request->merge(['account_last_name' => auth()->user()->last_name]);
-
         $data = $request->validate([
-            'account_last_name' => ['required', 'string', 'max:120'],
             'facility_ids'   => 'required|array|min:1',
             'facility_ids.*' => 'required|distinct|exists:facilities,id',
             'date_activity' => 'required|date|after_or_equal:today',
             'start_time'    => ['required', 'date_format:H:i', new OperatingHours],
             'end_time'      => ['required', 'date_format:H:i', 'after:start_time', new OperatingHours],
-            'purpose'       => 'required|string|max:500',
+            'purpose'       => 'required|string|min:100|max:500',
             'number_of_persons' => ['nullable', 'integer', 'min:1', 'max:100000', new \App\Rules\WithinVenueCapacity($request->input('facility_ids'))],
             'requester_name' => 'required|string|max:255',
 
@@ -119,20 +115,18 @@ class BookingController extends Controller
             'qty_led'       => 'nullable|integer|min:0',
             ...FormSubmission::OTHER_EQUIPMENT_RULES,
         ], [
-            'account_last_name.required' => 'Update your account with a separate last name before creating a direct reservation.',
             'facility_ids.required' => 'Select at least one venue.',
             'date_activity.required' => 'Pick the date of the activity.',
             'start_time.required' => 'Enter a start time.',
             'end_time.required' => 'Enter an end time.',
             'end_time.after' => 'The end time must be later than the start time.',
             'purpose.required' => 'Describe what the venue will be used for.',
+            'purpose.min' => 'Describe the event in at least 100 characters.',
             'requester_name.required' => 'Enter the requester name or unit.',
         ], [
             'facility_ids' => 'venue', 'facility_ids.*' => 'venue', 'date_activity' => 'date of activity',
             'number_of_persons' => 'number of persons', 'requester_name' => 'requester name / unit',
         ]);
-        unset($data['account_last_name']);
-
         $booking = $this->bookingService->createDirectBooking($data, auth()->id());
 
         return redirect()->route('admin.bookings.index')
@@ -208,7 +202,7 @@ class BookingController extends Controller
             'date_activity' => 'required|date|after_or_equal:today',
             'start_time'    => ['required', 'date_format:H:i', new OperatingHours],
             'end_time'      => ['required', 'date_format:H:i', 'after:start_time', new OperatingHours],
-            'purpose'       => 'required|string|max:500',
+            'purpose'       => 'required|string|min:100|max:500',
             'reason'        => 'required|string|max:500',
 
             // Equipment (optional)
@@ -220,6 +214,8 @@ class BookingController extends Controller
             'qty_sound'     => 'nullable|integer|min:0',
             'qty_led'       => 'nullable|integer|min:0',
             ...FormSubmission::OTHER_EQUIPMENT_RULES,
+        ], [
+            'purpose.min' => 'Describe the event in at least 100 characters.',
         ]);
 
         $startDateTime = Carbon::parse($data['date_activity'].' '.$data['start_time']);

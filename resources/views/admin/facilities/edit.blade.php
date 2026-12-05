@@ -96,7 +96,7 @@
                 </div>
             </div>
 
-            @include('admin.facilities.partials.photo-field', ['num' => '03', 'photo' => $photo, 'hasUpload' => (bool) $facility->image_path])
+            @include('admin.facilities.partials.photo-field', ['num' => '03', 'photo' => $photo, 'hasUpload' => (bool) $facility->image_path, 'galleryImages' => $facility->gallery_images ?? []])
 
             <div class="facform-step">
                 <span class="facform-num">04</span>

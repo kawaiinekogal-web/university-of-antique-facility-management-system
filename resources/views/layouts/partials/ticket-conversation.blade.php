@@ -6,7 +6,7 @@
      $otherSide : who is on the other end, e.g. "GSU admins" or "John C. Amar" --}}
 @php
     $closed = $ticket->isClosed();
-    $closedLabel = $ticket->status === 'success' ? 'Completed' : 'For replacement';
+    $closedLabel = $ticket->status === 'success' ? 'Completed' : 'Ticket closed';
     $initialsOf = fn ($name) => collect(preg_split('/\s+/', trim((string) $name)))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('') ?: '?';
     $lastId = $ticket->messages->max('id') ?? 0;
 @endphp
@@ -108,7 +108,7 @@
         form.hidden = true;
         document.getElementById('tcv-hint').hidden = true;
         document.getElementById('tcv-closed').hidden = false;
-        document.getElementById('tcv-closed-label').textContent = status === 'success' ? 'Completed' : 'For replacement';
+        document.getElementById('tcv-closed-label').textContent = status === 'success' ? 'Completed' : 'Ticket closed';
         const live = document.getElementById('tcv-live');
         live.classList.add('is-off');
         live.querySelector('span').textContent = 'Closed';

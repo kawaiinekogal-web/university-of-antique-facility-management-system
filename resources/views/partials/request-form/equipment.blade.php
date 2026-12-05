@@ -21,7 +21,7 @@ $equipmentIcons = [
     'qty_led'      => '<rect x="2" y="4" width="20" height="13" rx="1.5"/><path d="M8 21h8M12 17v4M6 8h4M6 11h7"/>',
 ];
 @endphp
-<div class="pk-step">
+<div class="pk-step" data-single-day-step="equipment">
     <span class="pk-step-num">{{ $step }}</span>
     <div>
         <h2>Facilities / Equipment to be used</h2>

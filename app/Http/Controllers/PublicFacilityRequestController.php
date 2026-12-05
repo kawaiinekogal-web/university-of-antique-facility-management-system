@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Http\Request;
 use Throwable;
 
 /**
@@ -28,9 +29,72 @@ class PublicFacilityRequestController extends Controller
 
     private const WALK_IN_EMAIL = 'walk-in-guest@ua-fms.local';
 
+    public function sendEmailCode(Request $request)
+    {
+        $validated = $request->validate(['email' => 'required|email:rfc|max:160']);
+        $code = (string) random_int(100000, 999999);
+
+        $request->session()->put('guest_email_verification', [
+            'email' => strtolower($validated['email']),
+            'code' => $code,
+            'expires_at' => now()->addMinutes(10)->timestamp,
+        ]);
+
+        Mail::raw(
+            "Your University of Antique facility request email verification code is {$code}. It expires in 10 minutes.",
+            fn ($message) => $message->to($validated['email'])
+                ->subject('UA Facility Request - Email Verification Code')
+        );
+
+        return response()->json(['status' => 'sent']);
+    }
+
+    public function verifyEmailCode(Request $request)
+    {
+        $validated = $request->validate([
+            'email' => 'required|email:rfc|max:160',
+            'code' => 'required|digits:6',
+        ], [
+            'code.required' => 'Enter the 6-digit code.',
+            'code.digits' => 'The verification code must be 6 digits.',
+        ]);
+
+        $verification = $request->session()->get('guest_email_verification');
+        if (! is_array($verification)) {
+            return response()->json([
+                'status' => 'invalid',
+                'message' => 'Invalid code. Request a new verification code.',
+            ], 422);
+        }
+        if (strtolower((string) ($verification['email'] ?? '')) !== strtolower($validated['email'])) {
+            return response()->json([
+                'status' => 'invalid',
+                'message' => 'Invalid code for this email address.',
+            ], 422);
+        }
+        if (($verification['expires_at'] ?? 0) < now()->timestamp) {
+            return response()->json([
+                'status' => 'expired',
+                'message' => 'The code has expired. Request a new code.',
+            ], 422);
+        }
+        if (! hash_equals((string) ($verification['code'] ?? ''), (string) $validated['code'])) {
+            return response()->json([
+                'status' => 'invalid',
+                'message' => 'Invalid code. Check the code sent to your email.',
+            ], 422);
+        }
+
+        return response()->json([
+            'status' => 'valid',
+            'message' => 'Code verified successfully.',
+        ]);
+    }
+
     public function create()
     {
         $coreFacilities = Facility::where('is_active', true)
+            ->forRentalRequests()
             ->orderBy('name')
             ->get();
 
@@ -46,7 +110,6 @@ class PublicFacilityRequestController extends Controller
 
         $guest = $request->validate([
             'client_name'            => ['required', 'string', 'max:120', new PersonName],
-            'last_name'              => ['required', 'string', 'max:120', new PersonName],
             'contact_number'         => 'required|string|max:40',
             'email'                  => 'required|email|max:160',
             'street_address'         => 'required|string|max:255',
@@ -54,10 +117,29 @@ class PublicFacilityRequestController extends Controller
             'city_municipality'      => 'required|string|max:120',
             'province'               => ['required', 'string', 'max:120', \Illuminate\Validation\Rule::in(AddressLookupController::PROVINCES)],
             'country'                => ['required', 'string', 'max:80', \Illuminate\Validation\Rule::in(['Philippines'])],
-            'organization'           => 'required|string|max:160',
-            'noted_signatory_id'     => 'required|in:custom',
+            'organization'           => 'nullable|required_unless:organization_na,1|string|max:160',
+            'organization_na'        => 'nullable|boolean',
+            'noted_signatory_id'     => 'required|in:custom,na',
+            'noted_signatory_na'     => 'nullable|boolean',
             'noted_signatory_custom' => 'required_if:noted_signatory_id,custom|string|max:255',
+            'email_verification_code' => 'required|digits:6',
+        ], [
+            'email_verification_code.required' => 'Request a code and enter it to verify your email address.',
+            'email_verification_code.digits' => 'The email verification code must be 6 digits.',
         ]);
+
+        $verification = $request->session()->get('guest_email_verification');
+        if ($request->filled('email_verification_code')) {
+            $codeValid = is_array($verification)
+                && ($verification['expires_at'] ?? 0) >= now()->timestamp
+                && hash_equals((string) ($verification['code'] ?? ''), (string) $request->input('email_verification_code'))
+                && strtolower((string) ($verification['email'] ?? '')) === strtolower((string) $guest['email']);
+            if (! $codeValid) {
+                return back()->withInput()->withErrors(['email_verification_code' => 'Enter the current 6-digit code sent to your email.']);
+            }
+            $request->session()->forget('guest_email_verification');
+        }
+        $organization = ! empty($guest['organization_na']) ? 'N/A' : $guest['organization'];
 
         $walkIn = User::firstOrCreate(
             ['email' => self::WALK_IN_EMAIL],
@@ -75,8 +157,8 @@ class PublicFacilityRequestController extends Controller
         // Save who actually asked (the shared submit code only knows the walk-in account)
         $payload = $submission->payload ?? [];
         $payload['requester_name']       = $guest['client_name'];
-        $payload['requester_last_name']  = $guest['last_name'];
-        $payload['requester_unit']       = $guest['organization'];
+        $payload['requester_email']      = $guest['email'];
+        $payload['requester_unit']       = $organization;
         $payload['client_name']          = $guest['client_name'];
         $payload['contact_number']       = $guest['contact_number'];
         $payload['email']                = $guest['email'];
@@ -86,27 +168,26 @@ class PublicFacilityRequestController extends Controller
         $payload['province']             = $guest['province'];
         $payload['country']              = $guest['country'];
         $payload['address']              = implode(', ', [$guest['street_address'], $guest['barangay'], $guest['city_municipality'], $guest['province'], $guest['country']]);
-        $payload['organization']         = $guest['organization'];
+        $payload['organization']         = $organization;
         $payload['noted_signatory_id']   = $guest['noted_signatory_id'];
-        $payload['noted_signatory_name'] = $guest['noted_signatory_custom'];
+        $payload['noted_signatory_name'] = $guest['noted_signatory_id'] === 'na'
+            ? $guest['client_name']
+            : $guest['noted_signatory_custom'];
         $payload['noted_datetime']       = now()->format('Y-m-d H:i:s');
         $submission->payload        = $payload;
-        $submission->requester_unit = $guest['organization'];
+        $submission->requester_unit = $organization;
         $submission->save();
 
         // Only this visitor may open the ticket page for this request
         session()->push('public_ticket_ids', $submission->id);
 
-        $trackingCode = 'FM-' . ($submission->created_at?->format('Y') ?? now()->format('Y')) . '-'
-            . str_pad((string) $submission->id, 5, '0', STR_PAD_LEFT);
-        $lastName = $guest['last_name'];
+        $trackingCode = $submission->ticket_code;
         $emailSent = false;
 
         try {
             Mail::to($guest['email'])->send(new GuestRequestTrackingNumber(
                 $guest['client_name'],
-                $trackingCode,
-                $lastName
+                $trackingCode
             ));
             $emailSent = true;
         } catch (Throwable $exception) {

@@ -80,7 +80,7 @@ class MultiFacilityRequestTest extends TestCase
             'start_time' => '10:00',
             'end_time' => '12:00',
             'facility_ids' => [$facility->id, $otherFacility->id],
-            'purpose' => 'Overlapping time test',
+            'purpose' => str_pad('Overlapping time test', 100, ' details'),
         ]);
         $this->assertTrue($overlapping->fails());
         $this->assertArrayHasKey('start_time', $overlapping->errors()->messages());
@@ -91,7 +91,7 @@ class MultiFacilityRequestTest extends TestCase
             'start_time' => '11:00',
             'end_time' => '12:00',
             'facility_ids' => [$facility->id],
-            'purpose' => 'Adjacent time test',
+            'purpose' => str_pad('Adjacent time test', 100, ' details'),
         ]);
         $this->assertFalse($adjacent->fails(), 'A reservation ending at the requested start time does not overlap.');
 
@@ -100,7 +100,7 @@ class MultiFacilityRequestTest extends TestCase
             'start_time' => '09:00',
             'end_time' => '10:00',
             'facility_ids' => [$facility->id],
-            'purpose' => 'Immediately before reservation',
+            'purpose' => str_pad('Immediately before reservation', 100, ' details'),
         ]);
         $this->assertFalse($immediatelyBefore->fails(), 'A request ending at the reservation start time does not overlap.');
 
@@ -110,7 +110,7 @@ class MultiFacilityRequestTest extends TestCase
             'start_time' => '10:00',
             'end_time' => '12:00',
             'facility_ids' => [$unreservedFacility->id],
-            'purpose' => 'Same time on another facility',
+            'purpose' => str_pad('Same time on another facility', 100, ' details'),
         ]);
         $this->assertFalse($otherVenue->fails(), 'Another facility can be reserved at the same time.');
 
@@ -141,14 +141,162 @@ class MultiFacilityRequestTest extends TestCase
         $validator = $this->requestValidator([
             'date_activity' => $activityDate,
             'date_end' => $conflictDate->copy()->addDay()->toDateString(),
-            'start_time' => '10:30',
-            'end_time' => '12:00',
-            'facility_ids' => [$facility->id],
-            'purpose' => 'Multi-day overlap test',
+            'daily_schedules' => [
+                ['date' => $activityDate, 'start_time' => '10:30', 'end_time' => '12:00', 'facility_ids' => [$facility->id]],
+                ['date' => $conflictDate->toDateString(), 'start_time' => '10:30', 'end_time' => '12:00', 'facility_ids' => [$facility->id]],
+                ['date' => $conflictDate->copy()->addDay()->toDateString(), 'start_time' => '10:30', 'end_time' => '12:00', 'facility_ids' => [$facility->id]],
+            ],
+            'purpose' => str_pad('Multi-day overlap test', 100, ' details'),
         ]);
 
         $this->assertTrue($validator->fails());
-        $this->assertStringContainsString($conflictDate->format('M j, Y'), $validator->errors()->first('start_time'));
+        $this->assertStringContainsString($conflictDate->format('M j, Y'), $validator->errors()->first('daily_schedules.1.start_time'));
+    }
+
+    public function test_daily_schedules_reserve_their_own_venues_times_and_equipment(): void
+    {
+        $user = $this->user();
+        $firstFacility = $this->facility();
+        $secondFacility = $this->facility();
+        $startDate = now()->addDays(40)->toDateString();
+        $dates = collect(range(0, 2))->map(fn (int $offset) => Carbon::parse($startDate)->addDays($offset)->toDateString());
+        $schedules = [
+            [
+                'date' => $dates[0],
+                'time_range' => ['start' => '09:00', 'end' => '11:00'],
+                'facility_ids' => [$firstFacility->id],
+                'equipment' => ['monobloc_chair' => 20],
+                'equipment_others' => [],
+            ],
+            [
+                'date' => $dates[1],
+                'time_range' => ['start' => '13:00', 'end' => '16:00'],
+                'facility_ids' => [$secondFacility->id],
+                'equipment' => ['sound' => 1],
+                'equipment_others' => [['name' => 'Projector', 'qty' => 1]],
+            ],
+            [
+                'date' => $dates[2],
+                'time_range' => ['start' => '10:00', 'end' => '12:00'],
+                'facility_ids' => [$firstFacility->id, $secondFacility->id],
+                'equipment' => ['table' => 3],
+                'equipment_others' => [],
+            ],
+        ];
+        $submission = FormSubmission::create([
+            'type' => 'facilities_utilization',
+            'requester_id' => $user->id,
+            'requester_type' => 'college',
+            'requester_unit' => 'Test College',
+            'status' => 'pending',
+            'payload' => [
+                'facility_ids' => [$firstFacility->id, $secondFacility->id],
+                'date_activity' => $dates[0],
+                'date_end' => $dates[2],
+                'time_range' => $schedules[0]['time_range'],
+                'daily_schedules' => $schedules,
+                'date_request' => now()->toDateString(),
+                'purpose' => 'Different venues and schedules for each event day.',
+            ],
+        ]);
+        $notifications = \Mockery::mock(NotificationService::class);
+        $notifications->shouldReceive('notifyBookingCreated')->once();
+
+        $result = (new BookingService($notifications))->createFromSubmission($submission);
+
+        $this->assertInstanceOf(Booking::class, $result);
+        $bookings = Booking::where('requester_id', $user->id)
+            ->get()
+            ->filter(fn (Booking $booking) => ($booking->additional_details['form_submission_id'] ?? null) === $submission->id)
+            ->sortBy('start_time')
+            ->values();
+
+        $this->assertCount(3, $bookings);
+        foreach ($bookings as $index => $booking) {
+            $schedule = $schedules[$index];
+            $this->assertSame($schedule['date'] . ' ' . $schedule['time_range']['start'], $booking->start_time->format('Y-m-d H:i'));
+            $this->assertSame($schedule['date'] . ' ' . $schedule['time_range']['end'], $booking->end_time->format('Y-m-d H:i'));
+            $this->assertEqualsCanonicalizing($schedule['facility_ids'], $booking->facilities->modelKeys());
+            $this->assertSame($schedule['equipment'], $booking->additional_details['equipment']);
+            $this->assertSame($schedule['equipment_others'], $booking->additional_details['equipment_others']);
+        }
+    }
+
+    public function test_daily_schedule_validation_requires_full_coverage_and_rejects_day_specific_conflicts(): void
+    {
+        $user = $this->user();
+        $firstFacility = $this->facility();
+        $secondFacility = $this->facility();
+        $startDate = now()->addDays(40)->toDateString();
+        $dates = collect(range(0, 2))->map(fn (int $offset) => Carbon::parse($startDate)->addDays($offset)->toDateString());
+        $schedules = [
+            ['date' => $dates[0], 'start_time' => '09:00', 'end_time' => '11:00', 'facility_ids' => [$firstFacility->id]],
+            ['date' => $dates[1], 'start_time' => '10:30', 'end_time' => '12:00', 'facility_ids' => [$secondFacility->id]],
+            ['date' => $dates[2], 'start_time' => '13:00', 'end_time' => '15:00', 'facility_ids' => [$firstFacility->id]],
+        ];
+
+        $missingDay = $this->requestValidator([
+            'date_activity' => $dates[0],
+            'date_end' => $dates[2],
+            'daily_schedules' => array_slice($schedules, 0, 2),
+            'purpose' => str_pad('Missing daily schedule test', 100, ' details'),
+        ]);
+        $this->assertTrue($missingDay->fails());
+        $this->assertStringContainsString('one complete schedule for every selected day', $missingDay->errors()->first('daily_schedules'));
+
+        $this->reservedBooking(
+            $user,
+            $secondFacility,
+            Carbon::parse($dates[1] . ' 11:00'),
+            Carbon::parse($dates[1] . ' 12:00')
+        );
+        $conflictingDay = $this->requestValidator([
+            'date_activity' => $dates[0],
+            'date_end' => $dates[2],
+            'daily_schedules' => $schedules,
+            'purpose' => str_pad('Daily schedule conflict test', 100, ' details'),
+        ]);
+
+        $this->assertTrue($conflictingDay->fails());
+        $this->assertStringContainsString($secondFacility->name, $conflictingDay->errors()->first('daily_schedules.1.start_time'));
+    }
+
+    public function test_daily_guest_quote_prices_each_venue_for_the_days_it_is_used(): void
+    {
+        $user = $this->user();
+        $firstFacility = $this->facility();
+        $secondFacility = $this->facility();
+        $startDate = now()->addDays(40)->toDateString();
+        $dates = collect(range(0, 2))->map(fn (int $offset) => Carbon::parse($startDate)->addDays($offset)->toDateString());
+        $submission = FormSubmission::create([
+            'type' => 'facilities_utilization',
+            'requester_id' => $user->id,
+            'requester_type' => 'guest',
+            'requester_unit' => 'Guest',
+            'status' => 'pending',
+            'payload' => [
+                'facility_ids' => [$firstFacility->id, $secondFacility->id],
+                'date_activity' => $dates[0],
+                'date_end' => $dates[2],
+                'number_of_persons' => 20,
+                'guest_pricing' => ['rates' => [
+                    (string) $firstFacility->id => 100,
+                    (string) $secondFacility->id => 200,
+                ]],
+                'daily_schedules' => [
+                    ['date' => $dates[0], 'time_range' => ['start' => '09:00', 'end' => '11:00'], 'facility_ids' => [$firstFacility->id]],
+                    ['date' => $dates[1], 'time_range' => ['start' => '13:00', 'end' => '16:00'], 'facility_ids' => [$secondFacility->id]],
+                    ['date' => $dates[2], 'time_range' => ['start' => '10:00', 'end' => '12:00'], 'facility_ids' => [$firstFacility->id]],
+                ],
+            ],
+        ]);
+
+        $quote = $submission->rentalQuote();
+
+        $this->assertSame(400.0, $quote['total']);
+        $this->assertTrue($quote['complete']);
+        $this->assertCount(3, $quote['schedule_rows']);
+        $this->assertSame(['2', '1'], array_column($quote['rows'], 'days'));
     }
 
     public function test_single_legacy_facility_id_is_normalized_and_thirty_day_notice_is_enforced(): void
@@ -160,7 +308,7 @@ class MultiFacilityRequestTest extends TestCase
             'start_time' => '09:00',
             'end_time' => '10:00',
             'facility_id' => $facility->id,
-            'purpose' => 'Legacy single-facility request',
+            'purpose' => str_pad('Legacy single-facility request', 100, ' details'),
             'number_of_persons' => 20,
         ]);
         $request->setContainer($this->app);
@@ -177,7 +325,7 @@ class MultiFacilityRequestTest extends TestCase
             'start_time' => '09:00',
             'end_time' => '10:00',
             'facility_ids' => [$facility->id],
-            'purpose' => 'Insufficient notice',
+            'purpose' => str_pad('Insufficient notice', 100, ' details'),
         ]);
         $tooSoonValidator = Validator::make($tooSoon->all(), $tooSoon->rules());
 

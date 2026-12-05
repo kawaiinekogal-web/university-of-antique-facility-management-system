@@ -22,6 +22,8 @@ class StoreFacilityRequest extends FormRequest
             'is_active'           => 'boolean',
             'availability_status' => 'nullable|in:available,unavailable,maintenance',
             'image'               => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'gallery_images'      => 'nullable|array|max:4',
+            'gallery_images.*'    => 'image|mimes:jpg,jpeg,png,webp|max:5120',
             'remove_image'        => 'nullable|boolean',
         ];
     }

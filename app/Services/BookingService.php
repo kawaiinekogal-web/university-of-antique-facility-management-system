@@ -33,18 +33,11 @@ class BookingService
             return 'Submission payload is missing.';
         }
 
-        $facilityIds = $payload['facility_ids'] ?? (isset($payload['facility_id']) ? [$payload['facility_id']] : []);
-        if (! is_array($facilityIds)) {
-            return 'Facility information in the submission is invalid.';
-        }
-        $facilityIds = array_values(array_unique(array_filter(
-            array_map('intval', $facilityIds),
-            fn (int $id) => $id > 0
-        )));
+        $usesDailySchedules = array_key_exists('daily_schedules', $payload);
         $dateActivity = $payload['date_activity'] ?? null;
         $timeRange    = $payload['time_range'] ?? null;
 
-        if (!$facilityIds || !$dateActivity || !$timeRange || empty($timeRange['start']) || empty($timeRange['end'])) {
+        if (! $dateActivity) {
             return 'Incomplete date/time or facility information in the submission.';
         }
 
@@ -60,18 +53,6 @@ class BookingService
             return 'Date of activity was less than 30 days after the request was submitted.';
         }
 
-        $facilitiesById = Facility::whereIn('id', $facilityIds)->get()->keyBy('id');
-        if ($facilitiesById->count() !== count($facilityIds)) {
-            return 'One or more requested facilities could not be found.';
-        }
-
-        foreach ($facilitiesById as $facility) {
-            if (! $facility->isAvailable()) {
-                return "{$facility->name} is currently {$facility->availability_status} and cannot be booked.";
-            }
-        }
-
-        // One booking per day: a single-day request has one day; a multi-day request (payload date_end) has several
         $lastDay = !empty($payload['date_end']) ? $payload['date_end'] : $dateActivity;
         $startDay = Carbon::parse($dateActivity)->startOfDay();
         $endDay = Carbon::parse($lastDay)->startOfDay();
@@ -83,15 +64,97 @@ class BookingService
         }
 
         $slots = [];
-        for ($day = $startDay->copy(); $day->lte($endDay); $day->addDay()) {
-            $slotStart = Carbon::parse($day->toDateString() . ' ' . $timeRange['start']);
-            $slotEnd   = Carbon::parse($day->toDateString() . ' ' . $timeRange['end']);
-
-            if ($slotEnd->lessThanOrEqualTo($slotStart)) {
-                return 'End time must be after start time.';
+        $facilityIds = [];
+        if ($usesDailySchedules) {
+            $dailySchedules = $payload['daily_schedules'];
+            if (! is_array($dailySchedules) || count($dailySchedules) !== $startDay->diffInDays($endDay) + 1) {
+                return 'The submission is missing a schedule for one or more event days.';
             }
 
-            $slots[] = [$slotStart, $slotEnd];
+            $day = $startDay->copy();
+            foreach (array_values($dailySchedules) as $schedule) {
+                if (! is_array($schedule)
+                    || ($schedule['date'] ?? null) !== $day->toDateString()
+                    || ! is_array($schedule['time_range'] ?? null)
+                    || empty($schedule['time_range']['start'])
+                    || empty($schedule['time_range']['end'])
+                    || ! is_string($schedule['time_range']['start'])
+                    || ! Carbon::hasFormat($schedule['time_range']['start'], 'H:i')
+                    || ! is_string($schedule['time_range']['end'])
+                    || ! Carbon::hasFormat($schedule['time_range']['end'], 'H:i')
+                    || ! is_array($schedule['facility_ids'] ?? null)) {
+                    return 'A daily schedule has incomplete date, time or facility information.';
+                }
+
+                $scheduleFacilityIds = array_values(array_unique(array_filter(
+                    array_map('intval', $schedule['facility_ids']),
+                    fn (int $id) => $id > 0
+                )));
+                if (! $scheduleFacilityIds) {
+                    return 'Every event day must have at least one requested facility.';
+                }
+
+                $slotStart = Carbon::parse($day->toDateString() . ' ' . $schedule['time_range']['start']);
+                $slotEnd = Carbon::parse($day->toDateString() . ' ' . $schedule['time_range']['end']);
+                if ($slotEnd->lessThanOrEqualTo($slotStart)) {
+                    return 'End time must be after start time.';
+                }
+
+                $slots[] = [
+                    'start' => $slotStart,
+                    'end' => $slotEnd,
+                    'facility_ids' => $scheduleFacilityIds,
+                    'equipment' => $schedule['equipment'] ?? [],
+                    'equipment_others' => $schedule['equipment_others'] ?? [],
+                ];
+                $facilityIds = array_merge($facilityIds, $scheduleFacilityIds);
+                $day->addDay();
+            }
+
+            $facilityIds = array_values(array_unique($facilityIds));
+        } else {
+            $facilityIds = $payload['facility_ids'] ?? (isset($payload['facility_id']) ? [$payload['facility_id']] : []);
+            if (! is_array($facilityIds)) {
+                return 'Facility information in the submission is invalid.';
+            }
+            $facilityIds = array_values(array_unique(array_filter(
+                array_map('intval', $facilityIds),
+                fn (int $id) => $id > 0
+            )));
+            if (! $facilityIds || ! is_array($timeRange) || empty($timeRange['start']) || empty($timeRange['end'])
+                || ! is_string($timeRange['start']) || ! Carbon::hasFormat($timeRange['start'], 'H:i')
+                || ! is_string($timeRange['end']) || ! Carbon::hasFormat($timeRange['end'], 'H:i')) {
+                return 'Incomplete date/time or facility information in the submission.';
+            }
+
+            for ($day = $startDay->copy(); $day->lte($endDay); $day->addDay()) {
+                $slotStart = Carbon::parse($day->toDateString() . ' ' . $timeRange['start']);
+                $slotEnd = Carbon::parse($day->toDateString() . ' ' . $timeRange['end']);
+                if ($slotEnd->lessThanOrEqualTo($slotStart)) {
+                    return 'End time must be after start time.';
+                }
+                $slots[] = [
+                    'start' => $slotStart,
+                    'end' => $slotEnd,
+                    'facility_ids' => $facilityIds,
+                    'equipment' => $payload['equipment'] ?? [],
+                    'equipment_others' => $payload['equipment_others'] ?? [],
+                ];
+            }
+        }
+
+        if (! $facilityIds) {
+            return 'Facility information in the submission is invalid.';
+        }
+        $facilitiesById = Facility::whereIn('id', $facilityIds)->get()->keyBy('id');
+        if ($facilitiesById->count() !== count($facilityIds)) {
+            return 'One or more requested facilities could not be found.';
+        }
+
+        foreach ($facilitiesById as $facility) {
+            if (! $facility->isAvailable()) {
+                return "{$facility->name} is currently {$facility->availability_status} and cannot be booked.";
+            }
         }
 
         $requester = $submission->requester;
@@ -118,25 +181,25 @@ class BookingService
                 }
             }
 
-            foreach ($slots as [$slotStart, $slotEnd]) {
-                $conflictExists = Booking::whereHas('facilities', fn ($query) => $query->whereIn('facility_id', $facilityIds))
+            foreach ($slots as $slot) {
+                $conflictExists = Booking::whereHas('facilities', fn ($query) => $query->whereIn('facility_id', $slot['facility_ids']))
                     ->whereIn('status', ['reserved', 'rescheduled', 'booked'])
-                    ->where('start_time', '<', $slotEnd)
-                    ->where('end_time', '>', $slotStart)
+                    ->where('start_time', '<', $slot['end'])
+                    ->where('end_time', '>', $slot['start'])
                     ->exists();
 
                 if ($conflictExists) {
-                    return 'One or more requested facilities are already booked on ' . $slotStart->format('M d, Y') . ' at the requested time.';
+                    return 'One or more requested facilities are already booked on ' . $slot['start']->format('M d, Y') . ' at the requested time.';
                 }
             }
 
             // All requested facilities and event days are booked together or not at all.
             $first = null;
-            foreach ($slots as $i => [$slotStart, $slotEnd]) {
+            foreach ($slots as $i => $slot) {
                 $details = [
                     'form_submission_id' => $submission->id,
-                    'equipment'          => $payload['equipment'] ?? [],
-                    'equipment_others'   => $payload['equipment_others'] ?? [],
+                    'equipment'          => $slot['equipment'],
+                    'equipment_others'   => $slot['equipment_others'],
                 ];
                 if ($dayCount > 1) {
                     $details['multi_day'] = ['day' => $i + 1, 'of' => $dayCount];
@@ -144,8 +207,8 @@ class BookingService
 
                 $created = Booking::create([
                     'requester_id'       => $requester->id,
-                    'start_time'         => $slotStart,
-                    'end_time'           => $slotEnd,
+                    'start_time'         => $slot['start'],
+                    'end_time'           => $slot['end'],
                     'requester_type'     => $submission->requester_type,
                     'requester_unit'     => $submission->requester_unit,
                     'status'             => 'reserved',
@@ -158,9 +221,9 @@ class BookingService
                     'booking_code'       => $i === 0 ? $baseCode : $baseCode . '-D' . ($i + 1),
                 ]);
 
-                $created->facilities()->sync($facilityIds);
+                $created->facilities()->sync($slot['facility_ids']);
                 app(AuditLogService::class)->record('facilities_attached', $created, newValues: [
-                    'facility_ids' => $facilityIds,
+                    'facility_ids' => $slot['facility_ids'],
                 ]);
                 $first ??= $created;
             }

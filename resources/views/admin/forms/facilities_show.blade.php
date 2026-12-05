@@ -5,6 +5,7 @@
 @php
     $p    = $payload ?? [];
     $code = $submission->ticket_code;
+    $dailySchedules = $submission->dailyScheduleSummaries();
 
     $statusMeta = [
         'pending'         => ['Pending review',         'is-warn'],
@@ -30,13 +31,13 @@
     $clock = function ($t) { try { return $t ? \Carbon\Carbon::createFromFormat('H:i', substr($t, 0, 5)) : null; } catch (\Throwable $e) { return null; } };
     $tFrom = $clock($tr['start'] ?? null);
     $tTo   = $clock($tr['end'] ?? null);
-    $timeLabel = $tFrom ? $tFrom->format('g:i A') . ($tTo ? ' – ' . $tTo->format('g:i A') : '') : '—';
+    $timeLabel = $dailySchedules ? 'Varies by day' : ($tFrom ? $tFrom->format('g:i A') . ($tTo ? ' – ' . $tTo->format('g:i A') : '') : '—');
 
     $venueTitle = $facilities->isNotEmpty() ? $facilities->pluck('name')->join(', ') : ($p['facility_name'] ?? 'Facility request');
 
-    $equipment = \App\Models\FormSubmission::equipmentItems($p);
+    $equipment = $dailySchedules ? collect() : \App\Models\FormSubmission::equipmentItems($p);
 
-    $isGuest       = !empty($submission->payload['client_name']);
+    $isGuest       = $submission->requester_type === 'guest';
     $requesterName = ($submission->payload['client_name'] ?? null) ?: (optional($submission->requester)->name ?? 'Unknown');
 
     $canDecide  = $submission->status === 'pending' || ($submission->status === 'pending_payment' && $submission->payment_status === 'payment_verified');
@@ -76,7 +77,7 @@
         </div>
         <div class="pk-hero-actions">
             @if ($canPdf)
-                <a href="{{ route('admin.forms.facilities.pdf', $submission) }}" target="_blank" rel="noopener" class="pk-btn">
+                <a href="{{ $isGuest ? route('admin.forms.facilities.guest-pdf', $submission) : route('admin.forms.facilities.pdf', $submission) }}" target="_blank" rel="noopener" class="pk-btn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
                     View PDF
                 </a>
@@ -169,7 +170,7 @@
                     </div>
                     <div class="rqd-when-text">
                         <p class="rqd-time">{{ $timeLabel }}</p>
-                        <p class="rqd-muted">{{ $multi ? $days . ' days · same time each day' : ($start ? $start->format('Y') : '') }}</p>
+                        <p class="rqd-muted">{{ $multi ? $days . ' days · ' . ($dailySchedules ? 'schedule varies by day' : 'same time each day') : ($start ? $start->format('Y') : '') }}</p>
                     </div>
                 </div>
 
@@ -184,6 +185,18 @@
                             @endif
                         </dd>
                     </div>
+                    @if ($dailySchedules)
+                        <div class="rqd-row">
+                            <dt>Schedule by day</dt>
+                            <dd>
+                                <ul class="rqd-daily-schedules">
+                                    @foreach ($dailySchedules as $schedule)
+                                        <li><strong>{{ $schedule['date'] }}</strong> · {{ $schedule['time'] }} · {{ implode(', ', $schedule['venues']) ?: 'No venue' }}</li>
+                                    @endforeach
+                                </ul>
+                            </dd>
+                        </div>
+                    @endif
                     <div class="rqd-row">
                         <dt>Purpose</dt>
                         <dd>{{ $p['purpose'] ?? '—' }}</dd>
@@ -260,12 +273,66 @@
                     <p class="rqd-note is-warn">Payment has been uploaded. Verify it below before approving.</p>
                 @endif
 
+                @if ($isGuest && $canDecide && $quote)
+                    <section class="rqd-pricing" aria-labelledby="guest-pricing-title">
+                        <div>
+                            <h3 id="guest-pricing-title">Guest pricing review</h3>
+                            <p class="rqd-muted">Review or adjust each venue rate. Save changes to update the total, then preview the filled form before approving. Approval uses the last saved rates.</p>
+                        </div>
+                        <form method="POST" action="{{ route('admin.forms.facilities.guest-pricing', $submission) }}" class="rqd-price-form">
+                            @csrf
+                            <div class="rqd-price-table-wrap">
+                                <table class="rqd-price-table">
+                                    <thead>
+                                        <tr><th>Venue</th><th>Rate</th><th>Days</th><th>Line total</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($quote['rows'] as $row)
+                                            <tr>
+                                                <th scope="row">
+                                                    {{ $row['name'] }}
+                                                    <small>{{ \App\Support\VenueRates::isPerHead($row['name']) ? 'per person / day' : 'per venue / day' }}</small>
+                                                </th>
+                                                <td>
+                                                    <input id="venue-rate-{{ $row['facility_id'] }}" type="number" name="venue_rates[{{ $row['facility_id'] }}]" aria-label="{{ $row['name'] }} rate" min="0" max="999999999.99" step="0.01" required value="{{ old('venue_rates.' . $row['facility_id'], $row['rate'] === null ? '' : number_format($row['rate'], 2, '.', '')) }}">
+                                                </td>
+                                                <td>{{ $row['days'] }}</td>
+                                                <td>{{ $row['total'] === null ? 'Set rate' : '₱ ' . number_format($row['total'], 2) }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                    <tfoot>
+                                        <tr>
+                                            <th colspan="3">Total</th>
+                                            <td>{{ $quote['complete'] ? '₱ ' . number_format($quote['total'], 2) : 'Complete rates above' }}</td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                            <button type="submit" class="rqd-btn is-good">Save venue rates</button>
+                        </form>
+                        <a href="{{ route('admin.forms.facilities.guest-pdf', $submission) }}" target="_blank" rel="noopener" class="rqd-doc">
+                            <span class="rqd-doc-icon" aria-hidden="true">PDF</span>
+                            <span class="u-minw-0">
+                                <strong>Preview guest form</strong>
+                                <span>Review the form and pricing sent to the guest</span>
+                            </span>
+                        </a>
+                    </section>
+                @endif
+
                 @if ($canDecide)
-                    <p class="rqd-muted">{{ $submission->requester_type === 'guest' ? 'Approve to let the guest submit payment details. Approval does not reserve the venue.' : 'Approve to confirm the venue, or disapprove to decline this request.' }}</p>
+                    <p class="rqd-muted">{{ $isGuest ? 'Approval sends the guest their cashier form and unlocks receipt upload. Approval does not reserve the venue.' : 'Approve to confirm the venue, or disapprove to decline this request.' }}</p>
                     <div class="rqd-btn-row">
                         <form method="POST" action="{{ route('admin.forms.facilities.approve', $submission) }}" data-confirm="Approve this facility request?" data-confirm-title="Approve request?" data-confirm-action="Approve request">
                             @csrf
-                            <button type="submit" class="rqd-btn is-good">
+                            @if ($isGuest)
+                                <label class="rqd-price-confirm">
+                                    <input type="checkbox" name="pricing_confirmed" value="1" required>
+                                    I confirm the guest pricing is correct{{ $quote['complete'] ? ' (₱ ' . number_format($quote['total'], 2) . ')' : '' }}.
+                                </label>
+                            @endif
+                            <button type="submit" class="rqd-btn is-good" @if ($isGuest && !$quote['complete']) disabled @endif>
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
                                 Approve
                             </button>
@@ -316,7 +383,7 @@
                 @endif
 
                 @if ($canPdf)
-                    <a href="{{ route('admin.forms.facilities.pdf', $submission) }}" target="_blank" rel="noopener" class="rqd-doc">
+                    <a href="{{ $isGuest ? route('admin.forms.facilities.guest-pdf', $submission) : route('admin.forms.facilities.pdf', $submission) }}" target="_blank" rel="noopener" class="rqd-doc">
                         <span class="rqd-doc-icon" aria-hidden="true">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></svg>
                         </span>
@@ -352,9 +419,18 @@
             <section class="rqd-card">
                 <div class="rqd-card-head">
                     <h2 class="rqd-card-title">Equipment</h2>
-                    <span class="rqd-count">{{ $equipment->sum('qty') }} {{ \Illuminate\Support\Str::plural('item', $equipment->sum('qty')) }}</span>
+                    <span class="rqd-count">{{ $dailySchedules ? count($dailySchedules) . ' days' : $equipment->sum('qty') . ' ' . \Illuminate\Support\Str::plural('item', $equipment->sum('qty')) }}</span>
                 </div>
-                @if ($equipment->isNotEmpty())
+                @if ($dailySchedules)
+                    <ul class="rqd-equip">
+                        @foreach ($dailySchedules as $schedule)
+                            <li>
+                                <span>{{ $schedule['date'] }} · {{ implode(', ', $schedule['equipment']) ?: 'No equipment requested' }}</span>
+                                <strong>{{ $schedule['time'] }}</strong>
+                            </li>
+                        @endforeach
+                    </ul>
+                @elseif ($equipment->isNotEmpty())
                     <ul class="rqd-equip">
                         @foreach ($equipment as $item)
                             <li><span>{{ $item['label'] }}</span><strong>× {{ $item['qty'] }}</strong></li>

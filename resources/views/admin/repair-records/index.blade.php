@@ -147,7 +147,7 @@
                                 <td>{{ $ticket->subject }}</td>
                                 <td>{{ $ticket->requester?->name ?? 'Unknown' }}</td>
                                 <td>{{ $ticket->facility?->name ?? $ticket->facility_other ?? 'Facility removed' }}</td>
-                                <td><span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst($ticket->status) }}</span></td>
+                                <td><span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst(str_replace('_', ' ', $ticket->status)) }}</span></td>
                                 <td class="pk-nowrap">{{ $ticket->created_at->format('M d, Y') }}</td>
                                 <td class="pk-nowrap">{{ $ticket->completed_at?->format('M d, Y') ?? '–' }}</td>
                                 <td class="rr-print-hide">

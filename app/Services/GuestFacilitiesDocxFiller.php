@@ -41,8 +41,8 @@ class GuestFacilitiesDocxFiller
             throw new RuntimeException('The guest DOCX form layout was not found.');
         }
 
-        $this->appendAfterLabel($document, $xpath->query('./w:p', $body), 'Ctrl. No.:', (string) $data['control_no']);
-        $this->appendAfterLabel($document, $xpath->query('./w:p', $body), 'Date of Application:', $this->formatDate($data['date_request']));
+        $this->fillTabLeaderField($document, $xpath, $xpath->query('./w:p', $body), 'Ctrl. No.:', (string) $data['control_no']);
+        $this->fillTabLeaderField($document, $xpath, $xpath->query('./w:p', $body), 'Date of Application:', $this->formatDate($data['date_request']));
 
         $rows = iterator_to_array($xpath->query('./w:tr', $table));
         $fieldRows = array_slice($rows, 0, 5);
@@ -61,7 +61,10 @@ class GuestFacilitiesDocxFiller
             $activityDate .= ' to ' . $this->formatDate($data['date_end']);
         }
         $this->appendCellLabel($document, $xpath, $fieldRows[3], 1, 'Inclusive Date/s of Use:', $activityDate);
-        $this->appendCellLabel($document, $xpath, $fieldRows[3], 2, 'Time:', $this->formatTimeRange($data['time_range']));
+        $timeLabel = ! empty($data['daily_schedule'])
+            ? 'See date-specific times in the rental table below.'
+            : $this->formatTimeRange($data['time_range']);
+        $this->appendCellLabel($document, $xpath, $fieldRows[3], 2, 'Time:', $timeLabel);
 
         $purpose = trim((string) $data['purpose']);
         $equipment = $this->formatEquipment($data['equipment'], $data['equipment_others'] ?? []);
@@ -122,14 +125,15 @@ class GuestFacilitiesDocxFiller
         foreach ($xpath->query('.//w:tc', $table) as $cell) {
             $text = $this->nodeText($xpath, $cell);
             if (str_contains($text, 'Client/Representative Printed Name')) {
-                $this->appendAfterLabel(
+                $this->fillAboveUnderline(
                     $document,
-                    $xpath->query('.//w:p', $cell),
+                    $xpath,
+                    $cell,
                     'Client/Representative Printed Name & Signature',
                     (string) $data['client_name']
                 );
             } elseif (str_contains($text, 'Noted:') && str_contains($text, 'Immediate Head')) {
-                $this->appendAfterLabel($document, $xpath->query('.//w:p', $cell), 'Immediate Head', (string) $data['noted_name']);
+                $this->fillAboveUnderline($document, $xpath, $cell, 'Immediate Head', (string) $data['noted_name']);
             }
         }
 
@@ -175,6 +179,124 @@ class GuestFacilitiesDocxFiller
             }
         }
         throw new RuntimeException('Could not find the guest DOCX field label: ' . $label);
+    }
+
+    private function fillTabLeaderField(DOMDocument $document, DOMXPath $xpath, iterable $paragraphs, string $label, string $value): void
+    {
+        foreach ($paragraphs as $paragraph) {
+            foreach ($paragraph->getElementsByTagNameNS(self::WORD_NS, 't') as $textNode) {
+                if (! str_contains($textNode->nodeValue, $label)) {
+                    continue;
+                }
+
+                $labelRun = $textNode->parentNode;
+                foreach (iterator_to_array($paragraph->getElementsByTagNameNS(self::WORD_NS, 'tab')) as $tab) {
+                    $tabRun = $tab->parentNode;
+                    $tabRun->removeChild($tab);
+                    if ($tabRun->parentNode && ! $tabRun->hasChildNodes()) {
+                        $tabRun->parentNode->removeChild($tabRun);
+                    }
+                }
+
+                $pPr = $xpath->query('./w:pPr', $paragraph)->item(0);
+                if ($pPr) {
+                    foreach (iterator_to_array($xpath->query('./w:tabs', $pPr)) as $tabs) {
+                        $pPr->removeChild($tabs);
+                    }
+                    $this->setBottomBorder($document, $xpath, $pPr);
+                }
+
+                $this->insertStyledTextRun($document, $labelRun, ' ' . $value);
+                return;
+            }
+        }
+
+        throw new RuntimeException('Could not find the guest DOCX field label: ' . $label);
+    }
+
+    private function fillAboveUnderline(DOMDocument $document, DOMXPath $xpath, DOMElement $cell, string $label, string $value): void
+    {
+        if ($value === '') {
+            return;
+        }
+        $paragraphs = iterator_to_array($xpath->query('./w:p', $cell));
+        foreach ($paragraphs as $index => $paragraph) {
+            if (! str_contains($this->nodeText($xpath, $paragraph), $label)) {
+                continue;
+            }
+
+            for ($previous = $index - 1; $previous >= 0; $previous--) {
+                $line = $paragraphs[$previous];
+                if ($this->nodeText($xpath, $line) !== '') {
+                    continue;
+                }
+                if ($xpath->query('./w:pPr/w:pBdr/w:bottom', $line)->length === 0) {
+                    break;
+                }
+
+                $lineProperties = $xpath->query('./w:pPr', $line)->item(0);
+                $labelRun = $xpath->query('./w:r[1]', $paragraph)->item(0);
+                if ($lineProperties && $labelRun) {
+                    $center = $document->createElementNS(self::WORD_NS, 'w:jc');
+                    $center->setAttributeNS(self::WORD_NS, 'w:val', 'center');
+                    $runProperties = $xpath->query('./w:rPr', $lineProperties)->item(0);
+                    if ($runProperties) {
+                        $lineProperties->insertBefore($center, $runProperties);
+                    } else {
+                        $lineProperties->appendChild($center);
+                    }
+                    $this->insertStyledTextRun($document, $line, $value, $labelRun);
+                    return;
+                }
+                break;
+            }
+
+            throw new RuntimeException('Could not find the guest DOCX underline for: ' . $label);
+        }
+
+        throw new RuntimeException('Could not find the guest DOCX field label: ' . $label);
+    }
+
+    private function insertStyledTextRun(
+        DOMDocument $document,
+        DOMElement $paragraphOrRun,
+        string $displayText,
+        ?DOMElement $styleSource = null
+    ): void {
+        $run = $document->createElementNS(self::WORD_NS, 'w:r');
+        $source = $styleSource ?? ($paragraphOrRun->localName === 'r' ? $paragraphOrRun : null);
+        $properties = $source?->getElementsByTagNameNS(self::WORD_NS, 'rPr')->item(0);
+        if ($properties) {
+            $run->appendChild($properties->cloneNode(true));
+        }
+        $textNode = $document->createElementNS(self::WORD_NS, 'w:t');
+        $textNode->setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+        $textNode->appendChild($document->createTextNode($displayText));
+        $run->appendChild($textNode);
+
+        if ($paragraphOrRun->localName === 'r') {
+            $paragraphOrRun->parentNode->insertBefore($run, $paragraphOrRun->nextSibling);
+        } else {
+            $paragraphOrRun->appendChild($run);
+        }
+    }
+
+    private function setBottomBorder(DOMDocument $document, DOMXPath $xpath, DOMElement $properties): void
+    {
+        $borders = $xpath->query('./w:pBdr', $properties)->item(0);
+        if (! $borders) {
+            $borders = $document->createElementNS(self::WORD_NS, 'w:pBdr');
+            $properties->insertBefore($borders, $properties->firstChild);
+        }
+        if ($xpath->query('./w:bottom', $borders)->length > 0) {
+            return;
+        }
+
+        $bottom = $document->createElementNS(self::WORD_NS, 'w:bottom');
+        foreach (['val' => 'single', 'sz' => '6', 'space' => '1', 'color' => '000000'] as $name => $value) {
+            $bottom->setAttributeNS(self::WORD_NS, 'w:' . $name, $value);
+        }
+        $borders->appendChild($bottom);
     }
 
     private function appendCellText(DOMDocument $document, DOMXPath $xpath, DOMElement $cell, string $value): void

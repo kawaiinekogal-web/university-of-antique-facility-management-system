@@ -111,7 +111,7 @@
             <li>
                 <span class="gx-step-num">4</span>
                 <h3>Track with your ticket</h3>
-                <p>You get a ticket code like <code>FM-2026-00016</code>. Check its status anytime from the home page.</p>
+                <p>You get a ticket code like <code>FM-ABCD-EFGH</code>. Check its status anytime from the home page.</p>
             </li>
         </ol>
     </section>

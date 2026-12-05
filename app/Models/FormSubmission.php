@@ -7,6 +7,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 class FormSubmission extends Model
 {
@@ -29,6 +30,21 @@ class FormSubmission extends Model
     protected $casts = [
         'payload' => 'array',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (FormSubmission $submission): void {
+            $payload = $submission->payload ?? [];
+            if ($submission->type !== 'facilities_utilization'
+                || ! empty($submission->attributes['tracking_code'])
+                || ! empty($payload['tracking_code'])) {
+                return;
+            }
+
+            $payload['tracking_code'] = self::newTrackingCode();
+            $submission->payload = $payload;
+        });
+    }
 
     public function isPending(): bool
     {
@@ -84,6 +100,22 @@ class FormSubmission extends Model
         }
 
         $payload = $this->payload ?? [];
+        if (is_array($payload['daily_schedules'] ?? null) && $payload['daily_schedules'] !== []) {
+            foreach ($payload['daily_schedules'] as $schedule) {
+                $date = $schedule['date'] ?? null;
+                $endTime = $schedule['time_range']['end'] ?? null;
+                if (! is_string($date) || ! Carbon::hasFormat($date, 'Y-m-d')
+                    || ! is_string($endTime) || ! Carbon::hasFormat($endTime, 'H:i')) {
+                    continue;
+                }
+                if (Carbon::parse($date . ' ' . $endTime)->gt($at)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         $date = $payload['date_end'] ?? $payload['date_activity'] ?? null;
         if (! is_string($date) || ! Carbon::hasFormat($date, 'Y-m-d')) {
             return false;
@@ -140,10 +172,70 @@ class FormSubmission extends Model
         'payment_verified' => 'Payment verified',
     ];
 
-    /** Ticket code the requester tracks: FM-<year submitted>-<request no.>, the format the landing page tracker takes. */
+    /** New facility tickets use a short stored code; legacy requests keep their signed/legacy format. */
     public function getTicketCodeAttribute(): string
     {
-        return 'FM-' . ($this->created_at?->format('Y') ?? now()->format('Y')) . '-' . str_pad((string) $this->id, 5, '0', STR_PAD_LEFT);
+        $trackingCode = $this->attributes['tracking_code'] ?? ($this->payload['tracking_code'] ?? null);
+        if (is_string($trackingCode) && preg_match('/^[A-Z0-9]{8}$/', $trackingCode)) {
+            return 'FM-' . substr($trackingCode, 0, 4) . '-' . substr($trackingCode, 4);
+        }
+
+        $year = $this->created_at?->format('Y') ?? now()->format('Y');
+        $id = (int) $this->getKey();
+
+        return 'FM-' . $year . '-' . str_pad((string) $id, 5, '0', STR_PAD_LEFT) . '-' . self::ticketSignature($id, $year);
+    }
+
+    public static function normalizeShortTicketCode(string $code): ?string
+    {
+        $code = strtoupper(trim($code));
+        if (str_starts_with($code, 'FM-')) {
+            $code = substr($code, 3);
+        }
+
+        $code = preg_replace('/[\s-]+/', '', $code);
+
+        return preg_match('/^[A-Z0-9]{8}$/', $code) ? $code : null;
+    }
+
+    public static function ticketCodeParts(string $code): ?array
+    {
+        if (! preg_match('/^FM-(\d{4})-(\d{1,10})(?:-([A-F0-9]{20}))?$/i', $code, $matches)) {
+            return null;
+        }
+
+        $year = $matches[1];
+        $id = (int) $matches[2];
+        $signature = strtoupper($matches[3] ?? '');
+
+        if ($signature !== '' && ! hash_equals(self::ticketSignature($id, $year), $signature)) {
+            return null;
+        }
+
+        return ['year' => $year, 'id' => $id, 'signed' => $signature !== ''];
+    }
+
+    private static function newTrackingCode(): string
+    {
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+        do {
+            $code = '';
+            for ($i = 0; $i < 8; $i++) {
+                $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+            $existing = self::where('payload->tracking_code', $code);
+            if (Schema::hasColumn('form_submissions', 'tracking_code')) {
+                $existing->orWhere('tracking_code', $code);
+            }
+        } while ($existing->exists());
+
+        return $code;
+    }
+
+    private static function ticketSignature(int $id, string $year): string
+    {
+        return strtoupper(substr(hash_hmac('sha256', 'facility-ticket:' . $year . ':' . $id, (string) config('app.key')), 0, 20));
     }
 
     /**
@@ -157,6 +249,94 @@ class FormSubmission extends Model
     public function rentalQuote(): array
     {
         $payload = $this->payload ?? [];
+        $dailySchedules = $payload['daily_schedules'] ?? null;
+        if (is_array($dailySchedules) && $dailySchedules !== []) {
+            $facilityIds = collect($dailySchedules)
+                ->flatMap(fn ($schedule) => is_array($schedule) ? ($schedule['facility_ids'] ?? []) : [])
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+            $facilitiesById = Facility::whereIn('id', $facilityIds)->get()->keyBy('id');
+            $facilities = collect($facilityIds)->map(fn ($id) => $facilitiesById->get($id))->filter()->values();
+            $persons = isset($payload['number_of_persons']) ? (int) $payload['number_of_persons'] : null;
+            $venueRates = $payload['guest_pricing']['rates'] ?? [];
+            $scheduleRows = [];
+            $durations = [];
+
+            foreach ($dailySchedules as $schedule) {
+                if (! is_array($schedule)) {
+                    continue;
+                }
+                $date = $schedule['date'] ?? '';
+                $range = $schedule['time_range'] ?? [];
+                $hours = ! empty($range['start']) && ! empty($range['end'])
+                    ? round(Carbon::parse('2000-01-01 ' . $range['start'])->diffInMinutes(Carbon::parse('2000-01-01 ' . $range['end'])) / 60, 2)
+                    : null;
+                if ($hours !== null) {
+                    $durations[] = $hours;
+                }
+
+                foreach ((array) ($schedule['facility_ids'] ?? []) as $facilityId) {
+                    $facility = $facilitiesById->get((int) $facilityId);
+                    if (! $facility) {
+                        continue;
+                    }
+                    $savedRate = $venueRates[(string) $facility->id] ?? null;
+                    $rate = is_numeric($savedRate) ? (float) $savedRate : VenueRates::rateFor($facility->name);
+                    $perHead = VenueRates::isPerHead($facility->name);
+                    $daily = $rate === null
+                        ? null
+                        : ($perHead ? ($persons ? $rate * $persons : null) : $rate);
+                    $formattedHours = $hours === null ? '' : rtrim(rtrim(number_format($hours, 2, '.', ''), '0'), '.');
+                    $formattedDate = $date !== '' ? Carbon::parse($date)->format('M j, Y') : 'Date not set';
+                    $formattedTime = ! empty($range['start']) && ! empty($range['end'])
+                        ? Carbon::parse('2000-01-01 ' . $range['start'])->format('g:i A')
+                            . ' – ' . Carbon::parse('2000-01-01 ' . $range['end'])->format('g:i A')
+                        : 'Time not set';
+
+                    $scheduleRows[] = [
+                        'facility_id' => $facility->id,
+                        'facility_name' => $facility->name,
+                        'name' => $facility->name . ' · ' . $formattedDate . ' · ' . $formattedTime,
+                        'quantity' => $perHead ? ($persons ? (string) $persons : '') : '1',
+                        'rate' => $rate,
+                        'days' => '1',
+                        'hours' => $formattedHours,
+                        'total' => $daily,
+                    ];
+                }
+            }
+
+            $rows = collect($scheduleRows)->groupBy('facility_id')->map(function ($venueRows) {
+                $row = $venueRows->first();
+                $hours = $venueRows->pluck('hours')->unique()->values();
+                $row['name'] = $row['facility_name'];
+                unset($row['facility_name']);
+                $row['days'] = (string) $venueRows->count();
+                $row['hours'] = $hours->count() === 1 ? $hours->first() : 'Varies';
+                $row['total'] = $venueRows->contains(fn ($day) => $day['total'] === null)
+                    ? null
+                    : $venueRows->sum('total');
+
+                return $row;
+            })->values()->all();
+            $complete = $scheduleRows !== []
+                && count($scheduleRows) === collect($dailySchedules)->sum(fn ($schedule) => is_array($schedule) ? count($schedule['facility_ids'] ?? []) : 0)
+                && collect($scheduleRows)->every(fn (array $row) => $row['total'] !== null);
+            $uniqueDurations = array_unique($durations);
+
+            return [
+                'facilities' => $facilities,
+                'days' => count($dailySchedules),
+                'hours' => count($uniqueDurations) === 1 ? reset($uniqueDurations) : null,
+                'rows' => $rows,
+                'schedule_rows' => $scheduleRows,
+                'total' => collect($scheduleRows)->sum(fn (array $row) => $row['total'] ?? 0),
+                'complete' => $complete,
+            ];
+        }
+
         $facilityIds = $payload['facility_ids'] ?? (isset($payload['facility_id']) ? [$payload['facility_id']] : []);
         $facilitiesById = Facility::whereIn('id', $facilityIds)->get()->keyBy('id');
         $facilities = collect($facilityIds)->map(fn ($id) => $facilitiesById->get($id))->filter()->values();
@@ -170,12 +350,17 @@ class FormSubmission extends Model
             : null;
 
         $persons = isset($payload['number_of_persons']) ? (int) $payload['number_of_persons'] : null;
-        $rows = $facilities->map(function (Facility $facility) use ($days, $hours, $persons) {
-            $rate = VenueRates::rateFor($facility->name);
+        $venueRates = $payload['guest_pricing']['rates'] ?? [];
+        $rows = $facilities->map(function (Facility $facility) use ($days, $hours, $persons, $venueRates) {
+            $savedRate = $venueRates[(string) $facility->id] ?? null;
+            $rate = is_numeric($savedRate) ? (float) $savedRate : VenueRates::rateFor($facility->name);
             $perHead = VenueRates::isPerHead($facility->name);
-            $daily = VenueRates::dailyFeeFor($facility->name, $persons);
+            $daily = $rate === null
+                ? null
+                : ($perHead ? ($persons ? $rate * $persons : null) : $rate);
 
             return [
+                'facility_id' => $facility->id,
                 'name' => $facility->name,
                 'quantity' => $perHead ? ($persons ? (string) $persons : '') : '1',
                 'rate' => $rate,
@@ -190,6 +375,7 @@ class FormSubmission extends Model
             'days' => $days,
             'hours' => $hours,
             'rows' => $rows,
+            'schedule_rows' => $rows,
             'total' => collect($rows)->sum(fn (array $row) => $row['total'] ?? 0),
             'complete' => $rows !== [] && collect($rows)->every(fn (array $row) => $row['total'] !== null),
         ];
@@ -249,6 +435,7 @@ class FormSubmission extends Model
     {
         $p = $this->payload ?? [];
         $ticketNo = $this->ticket_code;
+        $dailySchedules = $this->dailyScheduleSummaries();
 
         $statusMeta = [
             'pending'         => ['Pending review',         'is-warn', 'GSU will review your request. You\'ll get a notification when it\'s approved.'],
@@ -274,27 +461,70 @@ class FormSubmission extends Model
         if ($start && $end && $end->gt($start)) {
             $days      = $start->diffInDays($end) + 1;
             $dateLabel = $start->format('D, M j') . ' → ' . $end->format('D, M j, Y');
-            $dateSub   = $days . ' days · same time each day';
+            $dateSub   = $days . ' days · ' . ($dailySchedules ? 'schedule varies by day' : 'same time each day');
         } else {
             $dateLabel = $start ? $start->format('l, F j, Y') : '—';
             $dateSub   = null;
         }
         $clock = function ($t) { try { return $t ? Carbon::createFromFormat('H:i', substr($t, 0, 5))->format('g:i A') : ''; } catch (\Throwable $e) { return $t; } };
         $tr        = $p['time_range'] ?? [];
-        $timeLabel = trim($clock($tr['start'] ?? '') . ' – ' . $clock($tr['end'] ?? ''), ' –') ?: '—';
+        $timeLabel = $dailySchedules
+            ? 'Varies by day'
+            : (trim($clock($tr['start'] ?? '') . ' – ' . $clock($tr['end'] ?? ''), ' –') ?: '—');
 
-        $venue = collect($p['facility_names'] ?? [$p['facility_name'] ?? null, $p['facility_name_custom'] ?? null])
+        $venue = ($dailySchedules
+            ? collect($dailySchedules)->flatMap(fn ($schedule) => $schedule['venues'])
+            : collect($p['facility_names'] ?? [$p['facility_name'] ?? null, $p['facility_name_custom'] ?? null]))
             ->filter()
             ->unique()
             ->values()
             ->join(', ') ?: '—';
 
-        $equipment = self::equipmentItems($p)->map(fn ($item) => $item['qty'] . ' × ' . $item['label']);
+        $equipment = $dailySchedules
+            ? collect($dailySchedules)->flatMap(fn ($schedule) => $schedule['equipment'])->unique()->values()
+            : self::equipmentItems($p)->map(fn ($item) => $item['qty'] . ' × ' . $item['label']);
 
         $requester = trim(($p['requester_name'] ?? '') . (!empty($p['requester_unit']) ? ' · ' . $p['requester_unit'] : '')) ?: '—';
         $notedBy = ($p['noted_signatory_name'] ?? '') ? $p['noted_signatory_name'] . (!empty($p['noted_signatory_position']) ? ' · ' . $p['noted_signatory_position'] : '') : '—';
 
-        return compact('p', 'ticketNo', 'statusLabel', 'statusTone', 'statusNote', 'dateLabel', 'dateSub', 'timeLabel', 'venue', 'equipment', 'requester', 'notedBy');
+        return compact('p', 'ticketNo', 'statusLabel', 'statusTone', 'statusNote', 'dateLabel', 'dateSub', 'timeLabel', 'venue', 'equipment', 'dailySchedules', 'requester', 'notedBy');
+    }
+
+    /**
+     * Date-specific venue, time and equipment details for the request ticket and review screens.
+     *
+     * @return array<int, array{date: string, time: string, venues: array, equipment: array}>
+     */
+    public function dailyScheduleSummaries(): array
+    {
+        return collect($this->payload['daily_schedules'] ?? [])
+            ->filter(fn ($schedule) => is_array($schedule))
+            ->map(function (array $schedule): array {
+                $date = $schedule['date'] ?? '';
+                $dateLabel = is_string($date) && Carbon::hasFormat($date, 'Y-m-d')
+                    ? Carbon::parse($date)->format('D, M j, Y')
+                    : (string) $date;
+                $range = $schedule['time_range'] ?? [];
+                $time = trim(
+                    (isset($range['start']) ? Carbon::parse('2000-01-01 ' . $range['start'])->format('g:i A') : '')
+                    . ' – '
+                    . (isset($range['end']) ? Carbon::parse('2000-01-01 ' . $range['end'])->format('g:i A') : ''),
+                    ' –'
+                );
+                $equipment = self::equipmentItems([
+                    'equipment' => $schedule['equipment'] ?? [],
+                    'equipment_others' => $schedule['equipment_others'] ?? [],
+                ])->map(fn ($item) => $item['qty'] . ' × ' . $item['label'])->all();
+
+                return [
+                    'date' => $dateLabel,
+                    'time' => $time ?: '—',
+                    'venues' => array_values(array_filter($schedule['facility_names'] ?? [])),
+                    'equipment' => $equipment,
+                ];
+            })
+            ->values()
+            ->all();
     }
 }
  

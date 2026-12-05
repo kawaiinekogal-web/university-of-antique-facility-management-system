@@ -13,6 +13,19 @@ function adjustQty(fieldId, delta) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+// Explicit venue controls for guests and unit staff who need to select several facilities.
+(function () {
+    const selectAll = document.getElementById('venues-select-all');
+    const clearAll = document.getElementById('venues-clear-all');
+    const boxes = () => Array.from(document.querySelectorAll('input[name="facility_ids[]"]:not(:disabled)'));
+    selectAll?.addEventListener('click', function () {
+        boxes().forEach(box => { box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); });
+    });
+    clearAll?.addEventListener('click', function () {
+        boxes().forEach(box => { box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); });
+    });
+})();
+
 // Prevent double submission
 (function() {
     // Target the request form by id (the sidebar's logout form comes first in the page)
@@ -40,8 +53,42 @@ function adjustQty(fieldId, delta) {
     }
 
     const notedRadios = document.querySelectorAll('input[name="noted_signatory_id"]');
+    const notApplicable = document.getElementById('noted-signatory-na');
+    const notedByName = document.getElementById('noted_signatory_custom');
+    const requesterName = document.querySelector('[name="client_name"]');
+    const notedByNameRequired = notedByName?.required ?? false;
+    let previousNotedByName = notedByName?.value || '';
+    if (notApplicable) {
+        const syncNotedBy = () => {
+            const active = notApplicable.checked;
+            notedRadios.forEach(radio => {
+                if (radio.type === 'radio') radio.disabled = active;
+            });
+            document.querySelectorAll('[data-noted-for]').forEach(field => {
+                field.disabled = active;
+                if (active) field.required = false;
+            });
+            if (notedByName) {
+                if (active) {
+                    if (!notedByName.readOnly) previousNotedByName = notedByName.value;
+                    notedByName.value = requesterName?.value || '';
+                    notedByName.readOnly = true;
+                    notedByName.required = false;
+                } else {
+                    if (notedByName.readOnly) notedByName.value = previousNotedByName;
+                    notedByName.readOnly = false;
+                    notedByName.required = notedByNameRequired;
+                }
+            }
+        };
+        notApplicable.addEventListener('change', syncNotedBy);
+        requesterName?.addEventListener('input', () => {
+            if (notApplicable.checked && notedByName) notedByName.value = requesterName.value;
+        });
+        syncNotedBy();
+    }
 
-    // Purpose: event-type chips + character meter (server limit is 500)
+    // Purpose: event-type chips
     (function () {
         const area = document.getElementById('purpose');
         if (!area) return;
@@ -50,10 +97,6 @@ function adjustQty(fieldId, delta) {
         const sep = ' — ';
         function currentType() { const t = types.find(t => area.value.startsWith(t + sep) || area.value === t); return t || ''; }
         function sync() {
-            const len = area.value.length;
-            document.getElementById('pp-count').textContent = len + ' / 500';
-            document.getElementById('pp-meter-fill').style.width = Math.min(100, len / 5) + '%';
-            document.getElementById('pp-meter').classList.toggle('is-near', len >= 450);
             const t = currentType();
             chips.forEach(c => c.setAttribute('aria-pressed', c.dataset.type === t ? 'true' : 'false'));
         }
@@ -207,7 +250,7 @@ function adjustQty(fieldId, delta) {
             endInput.required = mode === 'multi';
             document.getElementById('dp-start-label').innerHTML = (mode === 'multi' ? 'Start date' : 'Date of Activity') + ' <span class="pk-req">*</span>';
             document.getElementById('dp-help').textContent = mode === 'multi'
-                ? 'Click the first and last day (up to ' + MAX_DAYS + ' days). The times apply to every day.'
+                ? 'Click the first and last day (up to ' + MAX_DAYS + ' days), then set venues, times and equipment for each day.'
                 : 'Pick a day on the calendar or type it. Requests need at least 30 days\' notice.';
             grid.setAttribute('aria-label', mode === 'multi' ? 'Choose the first and last day of the event' : 'Choose the date of activity');
             if (mode === 'single') setValues(startKey(), '');
@@ -360,6 +403,314 @@ function adjustQty(fieldId, delta) {
         render();
     })();
 
+    // Multi-day events have an independent venue, time and equipment set for each selected date.
+    (function () {
+        const form = document.getElementById(@json($formId));
+        const container = document.getElementById('daily-schedule-container');
+        const cardList = document.getElementById('daily-schedule-cards');
+        const standardTime = document.getElementById('standard-time-fields');
+        const availability = document.getElementById('time-availability');
+        if (!form || !container || !cardList || !standardTime) return;
+
+        const venueOptions = Array.from(form.querySelectorAll('input[name="facility_ids[]"]')).map(input => ({
+            id: input.value,
+            name: input.dataset.name || input.value,
+            disabled: input.disabled,
+            selected: input.checked,
+            rate: input.dataset.rentalFee || '',
+            perHead: input.dataset.perHead === '1',
+            capacity: input.dataset.capacity || '',
+            suggestions: input.dataset.equipment || '[]',
+        }));
+        const equipmentOptions = Array.from(form.querySelectorAll('.eq-tile')).map(tile => ({
+            field: tile.dataset.field,
+            label: tile.querySelector('.eq-name')?.textContent.trim() || tile.dataset.field,
+            value: tile.querySelector('.eq-count')?.value || '0',
+        }));
+        const sourceOtherEquipment = Array.from(form.querySelectorAll('#eqo-list .eqo-row')).map(row => ({
+            name: row.querySelector('input[type="text"]')?.value || '',
+            qty: row.querySelector('.eqo-qty')?.value || '1',
+        })).filter(row => row.name.trim());
+        const globalControls = Array.from(form.querySelectorAll(
+            '#start_time, #end_time, input[name="facility_ids[]"], .eq-count, input[name^="other_equipment["]'
+        )).map(input => ({ input, disabled: input.disabled }));
+        const previousSchedules = @json(old('daily_schedules', []));
+        const oldByDate = new Map((Array.isArray(previousSchedules) ? previousSchedules : [])
+            .filter(schedule => schedule && schedule.date)
+            .map(schedule => [schedule.date, schedule]));
+        let bookingsByDate = new Map();
+
+        const setGlobalInputs = enabled => globalControls.forEach(({ input, disabled }) => {
+            input.disabled = enabled ? disabled : true;
+        });
+        const formatDate = date => new Date(date + 'T00:00').toLocaleDateString(undefined, {
+            weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
+        });
+        const field = (labelText, input) => {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'daily-schedule-field';
+            input.id = input.name.replace(/\W/g, '-');
+            const actualLabel = document.createElement('label');
+            actualLabel.htmlFor = input.id;
+            actualLabel.textContent = labelText;
+            wrapper.append(actualLabel, input);
+            return wrapper;
+        };
+        const input = (type, name, value, label) => {
+            const element = document.createElement('input');
+            element.type = type;
+            element.name = name;
+            element.value = value || '';
+            element.className = 'pk-input';
+            if (type === 'time') {
+                element.required = true;
+                element.min = '06:00';
+                element.max = '19:00';
+                element.dataset.label = label;
+            }
+            return element;
+        };
+
+        function readCurrentSchedules() {
+            return new Map(Array.from(cardList.querySelectorAll('.daily-schedule-card')).map(card => {
+                const index = card.dataset.scheduleIndex;
+                return [card.dataset.date, {
+                    date: card.dataset.date,
+                    start_time: card.querySelector(`[name="daily_schedules[${index}][start_time]"]`)?.value || '',
+                    end_time: card.querySelector(`[name="daily_schedules[${index}][end_time]"]`)?.value || '',
+                    facility_ids: Array.from(card.querySelectorAll('[data-daily-venue-group] input[type="checkbox"]:checked')).map(box => box.value),
+                    ...Object.fromEntries(equipmentOptions.map(option => [
+                        option.field,
+                        card.querySelector(`[name="daily_schedules[${index}][${option.field}]"]`)?.value || '0',
+                    ])),
+                    other_equipment: Array.from(card.querySelectorAll('.daily-other-row')).map(row => ({
+                        name: row.querySelector('input[type="text"]')?.value || '',
+                        qty: row.querySelector('input[type="number"]')?.value || '1',
+                    })).filter(row => row.name.trim()),
+                }];
+            }));
+        }
+
+        function createCard(date, index, saved, defaults) {
+            const card = document.createElement('section');
+            card.className = 'daily-schedule-card';
+            card.dataset.date = date;
+            card.dataset.scheduleIndex = String(index);
+
+            const heading = document.createElement('h3');
+            heading.textContent = formatDate(date);
+            card.appendChild(heading);
+
+            const hiddenDate = input('hidden', `daily_schedules[${index}][date]`, date);
+            card.appendChild(hiddenDate);
+
+            const times = document.createElement('div');
+            times.className = 'daily-schedule-times';
+            times.append(
+                field('Start time', input('time', `daily_schedules[${index}][start_time]`, saved.start_time ?? defaults.start_time, 'Start time')),
+                field('End time', input('time', `daily_schedules[${index}][end_time]`, saved.end_time ?? defaults.end_time, 'End time'))
+            );
+            card.appendChild(times);
+
+            const venueGroup = document.createElement('fieldset');
+            venueGroup.className = 'daily-venue-group';
+            venueGroup.dataset.dailyVenueGroup = String(index);
+            const venueLegend = document.createElement('legend');
+            venueLegend.textContent = 'Venues';
+            venueGroup.appendChild(venueLegend);
+            const venueOptionsList = document.createElement('div');
+            venueOptionsList.className = 'daily-venue-options';
+            const selectedIds = (saved.facility_ids ?? defaults.facility_ids ?? []).map(String);
+            venueOptions.forEach(venue => {
+                const label = document.createElement('label');
+                label.className = 'daily-venue-option';
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.name = `daily_schedules[${index}][facility_ids][]`;
+                checkbox.value = venue.id;
+                checkbox.checked = selectedIds.includes(String(venue.id));
+                checkbox.disabled = venue.disabled;
+                checkbox.dataset.dailyVenue = '';
+                checkbox.dataset.name = venue.name;
+                checkbox.dataset.rentalFee = venue.rate;
+                checkbox.dataset.perHead = venue.perHead ? '1' : '';
+                checkbox.dataset.capacity = venue.capacity;
+                checkbox.dataset.equipment = venue.suggestions;
+                const name = document.createElement('span');
+                name.textContent = venue.name;
+                label.append(checkbox, name);
+                venueOptionsList.appendChild(label);
+            });
+            venueGroup.appendChild(venueOptionsList);
+            const venueError = document.createElement('p');
+            venueError.className = 'pr-err';
+            venueError.dataset.venueError = '';
+            venueError.textContent = 'Select at least one venue for this day.';
+            venueError.hidden = true;
+            venueGroup.appendChild(venueError);
+            card.appendChild(venueGroup);
+
+            const availabilityNote = document.createElement('p');
+            availabilityNote.className = 'daily-availability-note';
+            availabilityNote.hidden = true;
+            card.appendChild(availabilityNote);
+            const toMinutes = value => {
+                const match = /(\d{1,2}):(\d{2})\s*(AM|PM)/i.exec(value || '');
+                if (!match) return null;
+                let hour = Number(match[1]) % 12;
+                if (/pm/i.test(match[3])) hour += 12;
+                return hour * 60 + Number(match[2]);
+            };
+            const updateAvailability = () => {
+                const selected = Array.from(venueGroup.querySelectorAll('input[type="checkbox"]:checked'));
+                const start = times.querySelector('[name$="[start_time]"]')?.value;
+                const end = times.querySelector('[name$="[end_time]"]')?.value;
+                const startMinute = start ? Number(start.slice(0, 2)) * 60 + Number(start.slice(3, 5)) : null;
+                const endMinute = end ? Number(end.slice(0, 2)) * 60 + Number(end.slice(3, 5)) : null;
+                if (!selected.length || startMinute === null || endMinute === null || endMinute <= startMinute) {
+                    availabilityNote.hidden = true;
+                    return;
+                }
+
+                const selectedNames = selected.map(box => (box.dataset.name || '').toUpperCase());
+                const clashes = (bookingsByDate.get(date) || []).filter(booking => {
+                    const bookedNames = String(booking.facility || '').split(',').map(name => name.trim().toUpperCase());
+                    const [from, until] = String(booking.time || '').split(/[–-]/);
+                    const bookingStart = toMinutes(from);
+                    const bookingEnd = toMinutes(until);
+                    return selectedNames.some(name => bookedNames.includes(name))
+                        && bookingStart !== null && bookingEnd !== null
+                        && bookingStart < endMinute && bookingEnd > startMinute;
+                });
+                availabilityNote.hidden = false;
+                availabilityNote.classList.toggle('is-conflict', clashes.length > 0);
+                availabilityNote.textContent = clashes.length
+                    ? 'A selected venue has a reservation that overlaps this time. Choose another time or venue.'
+                    : 'No overlapping reservations found for the selected venues at this time.';
+            };
+            venueGroup.addEventListener('change', updateAvailability);
+            times.addEventListener('input', updateAvailability);
+            updateAvailability();
+
+            const equipmentHeading = document.createElement('h4');
+            equipmentHeading.className = 'daily-schedule-subheading';
+            equipmentHeading.textContent = 'Equipment';
+            card.appendChild(equipmentHeading);
+            const equipmentGrid = document.createElement('div');
+            equipmentGrid.className = 'daily-equipment-grid';
+            equipmentOptions.forEach(option => {
+                const tile = document.createElement('div');
+                tile.className = 'daily-equipment-item';
+                const quantity = input(
+                    'number',
+                    `daily_schedules[${index}][${option.field}]`,
+                    saved[option.field] ?? defaults[option.field] ?? '0',
+                    option.label
+                );
+                quantity.min = '0';
+                quantity.inputMode = 'numeric';
+                const label = document.createElement('label');
+                label.textContent = option.label;
+                label.appendChild(quantity);
+                tile.appendChild(label);
+                equipmentGrid.appendChild(tile);
+            });
+            card.appendChild(equipmentGrid);
+
+            const otherHeading = document.createElement('h4');
+            otherHeading.className = 'daily-schedule-subheading';
+            otherHeading.textContent = 'Other equipment';
+            card.appendChild(otherHeading);
+            const otherList = document.createElement('div');
+            otherList.className = 'daily-other-list';
+            const addOther = document.createElement('button');
+            addOther.type = 'button';
+            addOther.className = 'pk-btn-outline daily-add-other';
+            addOther.textContent = 'Add equipment';
+            let otherIndex = 0;
+            const addOtherRow = (item = {}) => {
+                if (otherList.children.length >= 10) return;
+                const row = document.createElement('div');
+                row.className = 'daily-other-row';
+                row.dataset.otherIndex = String(otherIndex);
+                const nameInput = input('text', `daily_schedules[${index}][other_equipment][${otherIndex}][name]`, item.name || '');
+                nameInput.maxLength = 100;
+                nameInput.placeholder = 'Equipment name';
+                nameInput.setAttribute('aria-label', 'Other equipment name');
+                const quantity = input('number', `daily_schedules[${index}][other_equipment][${otherIndex}][qty]`, item.qty || '1');
+                quantity.min = '1';
+                quantity.max = '10000';
+                quantity.setAttribute('aria-label', 'Quantity');
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'daily-remove-other';
+                remove.textContent = 'Remove';
+                remove.addEventListener('click', () => row.remove());
+                row.append(nameInput, quantity, remove);
+                otherList.appendChild(row);
+                otherIndex++;
+                addOther.disabled = otherList.children.length >= 10;
+            };
+            (saved.other_equipment ?? defaults.other_equipment ?? []).forEach(addOtherRow);
+            addOther.addEventListener('click', () => addOtherRow());
+            card.append(otherList, addOther);
+
+            venueGroup.addEventListener('change', () => {
+                venueError.hidden = venueGroup.querySelector('input[type="checkbox"]:checked') !== null;
+            });
+            return card;
+        }
+
+        function render(days) {
+            const dates = days.map(day => day.date).filter(Boolean);
+            const multi = dates.length > 1;
+            bookingsByDate = new Map(days.map(day => [day.date, day.items || []]));
+            container.hidden = !multi;
+            standardTime.hidden = multi;
+            if (availability) availability.hidden = multi;
+            form.querySelectorAll('[data-single-day-step]').forEach(step => { step.hidden = multi; });
+            Array.from(form.querySelectorAll('.pk-step')).filter(step => !step.hidden).forEach((step, index) => {
+                const number = step.querySelector('.pk-step-num');
+                if (number) number.textContent = String(index + 1).padStart(2, '0');
+            });
+            setGlobalInputs(!multi);
+
+            const existing = readCurrentSchedules();
+            cardList.replaceChildren();
+            if (!multi) {
+                return;
+            }
+
+            const defaults = {
+                start_time: form.querySelector('#start_time')?.value || '',
+                end_time: form.querySelector('#end_time')?.value || '',
+                facility_ids: venueOptions.filter(venue => venue.selected).map(venue => venue.id),
+                ...Object.fromEntries(equipmentOptions.map(option => [option.field, option.value])),
+                other_equipment: sourceOtherEquipment,
+            };
+            dates.forEach((date, index) => {
+                const saved = existing.get(date) || oldByDate.get(date) || {};
+                cardList.appendChild(createCard(date, index, saved, defaults));
+            });
+            form.dispatchEvent(new Event('form:fields-ready'));
+            cardList.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+
+        document.addEventListener('dp:range', event => render(event.detail.days || []));
+        const startDate = form.querySelector('#date_activity')?.value;
+        const endDate = form.querySelector('#date_end')?.value;
+        if (startDate && endDate && endDate > startDate) {
+            const days = [];
+            for (let date = startDate; date <= endDate && days.length < 14; ) {
+                days.push({ date });
+                const next = new Date(date + 'T00:00');
+                next.setDate(next.getDate() + 1);
+                date = next.toLocaleDateString('en-CA');
+            }
+            render(days);
+        }
+    })();
+
     // ---- Venue availability board (display only) ----
     (function () {
         const cards = Array.from(document.querySelectorAll('.vb-card'));
@@ -450,16 +801,34 @@ function adjustQty(fieldId, delta) {
         const short = (k) => new Date(k + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
         const n = d && de ? Math.round((new Date(de + 'T00:00') - new Date(d + 'T00:00')) / 864e5) + 1 : 1;
         $('sum-date').textContent = !d ? 'Pick a date' : (de && n > 1 ? short(d) + ' → ' + short(de) + ' (' + n + ' days)' : long(d));
-        const s = fmtTime($('start_time').value), e = fmtTime($('end_time').value);
-        $('sum-time').textContent = s || e ? (s || '…') + ' – ' + (e || '…') : 'Start – end time';
-        const venues = Array.from(form.querySelectorAll('input[name="facility_ids[]"]:checked')).map(input => input.dataset.name);
-        setText($('sum-venue'), venues.join(', '), 'None selected');
+        const dailyCards = Array.from(form.querySelectorAll('.daily-schedule-card'));
+        if (dailyCards.length) {
+            $('sum-time').textContent = 'Varies by day';
+            const venueSummary = dailyCards.map(card => {
+                const date = card.querySelector('h3')?.textContent || 'Day';
+                const venues = Array.from(card.querySelectorAll('[data-daily-venue]:checked')).map(input => input.dataset.name);
+                return date + ': ' + (venues.join(', ') || 'No venue selected');
+            });
+            setText($('sum-venue'), venueSummary.join(' · '), 'None selected');
+        } else {
+            const s = fmtTime($('start_time').value), e = fmtTime($('end_time').value);
+            $('sum-time').textContent = s || e ? (s || '…') + ' – ' + (e || '…') : 'Start – end time';
+            const venues = Array.from(form.querySelectorAll('input[name="facility_ids[]"]:checked')).map(input => input.dataset.name);
+            setText($('sum-venue'), venues.join(', '), 'None selected');
+        }
         const purpose = $('purpose').value.trim();
         setText($('sum-purpose'), purpose.length > 90 ? purpose.slice(0, 90) + '…' : purpose, '—');
         setText($('sum-persons'), $('number_of_persons')?.value, '—');
-        const equip = Array.from(form.querySelectorAll('.eq-count'))
-            .filter(i => parseInt(i.value || '0', 10) > 0 && i.dataset.label)
-            .map(i => i.value + ' × ' + i.dataset.label);
+        const equip = dailyCards.length
+            ? dailyCards.flatMap(card => {
+                const date = card.querySelector('h3')?.textContent || 'Day';
+                return Array.from(card.querySelectorAll('.daily-equipment-item input, .daily-other-row input[type="number"]'))
+                    .filter(i => parseInt(i.value || '0', 10) > 0)
+                    .map(i => date + ': ' + i.value + ' × ' + (i.closest('label')?.firstChild?.textContent.trim() || i.closest('.daily-other-row')?.querySelector('input[type="text"]')?.value || 'Equipment'));
+            })
+            : Array.from(form.querySelectorAll('.eq-count'))
+                .filter(i => parseInt(i.value || '0', 10) > 0 && i.dataset.label)
+                .map(i => i.value + ' × ' + i.dataset.label);
         setText($('sum-equip'), equip.join(', '), 'None');
     }
     form.addEventListener('input', render);

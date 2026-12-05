@@ -53,14 +53,20 @@ class AddressRegionTest extends TestCase
         $facility = Facility::firstOrCreate(['name' => 'Region Test Hall', 'owner_type' => 'gsu', 'owner_college' => null],
             ['location' => 'Test Campus', 'is_active' => true, 'availability_status' => 'available']);
 
-        return $this->post('/request-facility', [
+        return $this->withSession([
+            'guest_email_verification' => [
+                'email' => 'region@example.test',
+                'code' => '123456',
+                'expires_at' => now()->addMinutes(10)->timestamp,
+            ],
+        ])->post('/request-facility', [
             'client_name' => 'Maria Jo', 'last_name' => 'Dela Cruz', 'contact_number' => '0917-123-4567',
-            'email' => 'region@example.test', 'organization' => 'Community Partner',
+            'email' => 'region@example.test', 'email_verification_code' => '123456', 'organization' => 'Community Partner',
             'noted_signatory_id' => 'custom', 'noted_signatory_custom' => 'Barangay Captain',
             'street_address' => 'Purok 3', 'barangay' => 'Bahuyan', 'city_municipality' => 'Barbaza',
             'province' => $province, 'country' => 'Philippines',
             'date_activity' => now()->addDays(40)->toDateString(), 'start_time' => '09:00', 'end_time' => '10:00',
-            'facility_ids' => [$facility->id], 'purpose' => 'Community assembly', 'number_of_persons' => 50,
+            'facility_ids' => [$facility->id], 'purpose' => str_pad('Community assembly', 100, ' details'), 'number_of_persons' => 50,
         ]);
     }
 }

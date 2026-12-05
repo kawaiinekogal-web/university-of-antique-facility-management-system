@@ -1,8 +1,9 @@
 {{-- Add / edit user form for the College Staff and Organization portals.
      Expects: $prefix ('college' | 'org'), $unitName, $unitNoun ('college' | 'organization'),
               $roleLabel ('College Staff' | 'Organization Staff'), $positions (suggestions), $positionLabel,
-              $headTitle ('Dean' | 'Governor'),
-              $editUser (null when adding), $canManage (the signed-in user is the head) --}}
+              $headTitle ('College Admin' | 'Governor'),
+              $editUser (null when adding), $canManage (the signed-in user is the head),
+              $canEditPosition (the signed-in user may change the target's position) --}}
 @include('layouts.partials.page-kit')
 @php
     $editing = (bool) $editUser;
@@ -66,26 +67,47 @@
                             @error('name')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                         <div class="pk-field">
-                            <label for="last_name" class="pk-label">Last name for tracking <span class="pk-req">*</span></label>
+                            <label for="last_name" class="pk-label">Last name <span class="pk-req">*</span></label>
                             <input type="text" name="last_name" id="last_name" required maxlength="120" pattern="\p{L}+([ '’\-]\p{L}+)*" title="Use letters, spaces, hyphens, or apostrophes only." class="pk-input" value="{{ old('last_name', $editUser?->last_name) }}" autocomplete="family-name">
                             @error('last_name')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                         @include('layouts.partials.contact-number-input', ['value' => old('contact_number', $editUser?->contact_number)])
                         <div class="pk-field">
-                            <label for="position" class="pk-label">{{ $positionLabel }} @if ($canManage)<span class="pk-req">*</span>@endif</label>
-                            @if ($canManage)
+                            <label for="position" class="pk-label">{{ $positionLabel }} @if ($canEditPosition)<span class="pk-req">*</span>@endif</label>
+                            @if ($canEditPosition)
                                 <input type="text" name="position" id="position" required maxlength="120" class="pk-input" list="position-list" value="{{ old('position', $editUser?->position) }}" placeholder="Pick one or type a title" autocomplete="off">
                                 <datalist id="position-list">
                                     @foreach ($positions as $p)<option value="{{ $p }}"></option>@endforeach
                                 </datalist>
                             @else
                                 <input type="text" id="position" readonly class="pk-input" value="{{ $editUser?->position ?: 'Not set' }}">
-                                <p class="pk-help">Only the {{ $headTitle }} can change positions.</p>
+                                <p class="pk-help">
+                                    @if ($prefix === 'college' && $isSelf)
+                                        Only a GSU administrator can assign or change the College Admin designation.
+                                    @else
+                                        Only the {{ $headTitle }} can change positions.
+                                    @endif
+                                </p>
                             @endif
                             @error('position')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
+                        @if ($prefix === 'college')
+                            <div class="pk-field">
+                                <label for="college_id_display" class="pk-label">College ID</label>
+                                <input type="text" id="college_id_display" readonly class="pk-input" value="{{ auth()->user()->college_id ?? 'Not assigned' }}">
+                            </div>
+                            <div class="pk-field">
+                                <label for="college_name_display" class="pk-label">College name</label>
+                                <input type="text" id="college_name_display" readonly class="pk-input" value="{{ $unitName ?: 'Not assigned' }}">
+                            </div>
+                        @elseif ($prefix === 'org')
+                            <div class="pk-field u-grid-full">
+                                <label for="organization_name_display" class="pk-label">Organization name</label>
+                                <input type="text" id="organization_name_display" readonly class="pk-input" value="{{ $unitName ?: 'Not assigned' }}">
+                            </div>
+                        @endif
                     </div>
-                    @if ($canManage)
+                    @if ($canEditPosition)
                         <div class="uu-chips" aria-label="Common positions">
                             @foreach ($positions as $p)
                                 <button type="button" class="uu-chip" data-position="{{ $p }}">{{ $p }}</button>
@@ -93,7 +115,7 @@
                         </div>
                         <p class="pk-help uu-note">
                             @if ($prefix === 'college')
-                                Only the primary college account has College Admin access; staff positions do not grant account-management rights.
+                                The GSU administrator assigns one College Admin per college. College Admins can manage staff in their own college but cannot appoint another College Admin.
                             @else
                                 Giving someone the {{ $headTitle }} position lets them add, edit and deactivate accounts too.
                             @endif
@@ -105,16 +127,17 @@
             <div class="ucf-step u-border-b-0">
                 <span class="ucf-num">02</span>
                 <div>
-                    <h2>Sign-in details</h2>
+                    <h2>{{ $editing ? 'Sign-in details' : 'Secure account setup' }}</h2>
                     <p class="ucf-intro">
-                        Use 8–94 characters with uppercase and lowercase letters and at least one special character.{{ $editing ? ' Leave blank to keep the current password.' : '' }}
+                        {{ $editing ? 'Use 8–94 characters with uppercase and lowercase letters and at least one special character. Leave blank to keep the current password.' : 'The user will receive a private email link to verify their email and set a password only they know.' }}
                     </p>
                     <div class="pk-field uu-email">
                         <label for="email" class="pk-label">Email <span class="pk-req">*</span></label>
                         <input type="email" name="email" id="email" required maxlength="255" class="pk-input" value="{{ old('email', $editUser?->email) }}" autocomplete="off">
                         @error('email')<p class="pk-error">{{ $message }}</p>@enderror
                     </div>
-                    <div class="ucf-fields">
+                    @if ($editing)
+                    <div class="ucf-fields ucf-password-fields">
                         <div class="pk-field">
                             <label for="password" class="pk-label">{{ $editing ? 'New password' : 'Password' }} @unless ($editing)<span class="pk-req">*</span>@endunless</label>
                             <div class="ucf-pass">
@@ -124,6 +147,7 @@
                                     <svg class="is-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.1A10 10 0 0112 5c6.5 0 10 7 10 7a17 17 0 01-3.2 4.1M6.6 6.6A17 17 0 002 12s3.5 7 10 7a9.7 9.7 0 005.4-1.6"/></svg>
                                 </button>
                             </div>
+                            @endif
                             @error('password')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                         <div class="pk-field">
@@ -211,9 +235,12 @@
         $('id-unit').textContent = [position || ($('position').readOnly ? $('position').value : ''), unit].filter(v => v && v !== 'Not set').join(' · ');
         form.querySelectorAll('.uu-chip').forEach((c) => c.classList.toggle('is-on', c.dataset.position === position));
 
-        const p = $('password').value, c = $('password_confirmation').value, m = $('pass-match');
-        m.textContent = c ? (p === c ? 'Passwords match' : 'Passwords do not match') : '';
-        m.className = 'ucf-match' + (c ? (p === c ? ' is-ok' : ' is-bad') : '');
+        const password = $('password'), confirmation = $('password_confirmation'), match = $('pass-match');
+        if (password && confirmation && match) {
+            const p = password.value, c = confirmation.value;
+            match.textContent = c ? (p === c ? 'Passwords match' : 'Passwords do not match') : '';
+            match.className = 'ucf-match' + (c ? (p === c ? ' is-ok' : ' is-bad') : '');
+        }
     }
     form.addEventListener('input', render);
     render();

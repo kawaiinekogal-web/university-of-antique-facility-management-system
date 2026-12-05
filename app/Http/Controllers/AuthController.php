@@ -22,7 +22,13 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
-        $key = 'login-cooldown:' . $request->ip();
+        $credentials = $request->validate([
+            'email' => 'required|email',
+            'password' => 'required',
+        ]) + ['is_active' => true];
+
+        $identity = mb_strtolower(trim($credentials['email'])) . '|' . $request->ip();
+        $key = 'login-cooldown:' . hash('sha256', $identity);
         $lockoutKey = $key . ':lockout';
 
         if (RateLimiter::tooManyAttempts($lockoutKey, 1)) {
@@ -32,11 +38,6 @@ class AuthController extends Controller
                 'email' => "Too many failed sign-in attempts. Please try again in {$minutes} minute(s).",
             ])->onlyInput('email');
         }
-
-        $credentials = $request->validate([
-            'email' => 'required|email',
-            'password' => 'required',
-        ]) + ['is_active' => true];
 
         if (!Auth::attempt($credentials, $request->boolean('remember'))) {
             RateLimiter::hit($key, self::LOGIN_LOCKOUT_SECONDS);

@@ -5,23 +5,23 @@ namespace App\Http\Controllers\Traits;
 use App\Rules\PersonName;
 use App\Models\User;
 use App\Services\AccountDeactivationService;
+use App\Services\InitialAccountAccessService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
 /**
  * Team accounts for a college (college staff) or an organization (org staff).
  *
- * The head of the unit manages it: the account that handled the unit first (the oldest account there),
- * plus anyone holding the head position (Dean / Governor). Only the head can add, edit and deactivate
- * accounts and appoint another head. Everyone can edit their own account, except their position.
- * New accounts get the same role and the same college / organization as the person creating them.
+ * The unit head manages its subaccounts. College Admins are designated by GSU; organization heads
+ * are determined by the original account or head position. New accounts inherit the creator's unit.
  */
 trait ManagesUnitUsers
 {
-    /** Active accounts a unit may have besides its original head account. */
+    /** Active subaccounts a unit may have besides its primary manager. */
     public const MAX_ADDED_ACCOUNTS = 2;
 
     private const CONTACT_NUMBER_MESSAGES = [
@@ -68,7 +68,11 @@ trait ManagesUnitUsers
             return $this->limitReached();
         }
 
-        return view($this->unitPrefix() . '.users.create', ['editUser' => null, 'canManage' => true]);
+        return view($this->unitPrefix() . '.users.create', [
+            'editUser' => null,
+            'canManage' => true,
+            'canEditPosition' => true,
+        ]);
     }
 
     public function store(Request $request)
@@ -79,49 +83,58 @@ trait ManagesUnitUsers
             'name'     => $this->nameRules(),
             'last_name' => ['required', 'string', 'max:120', new PersonName],
             'contact_number' => ['nullable', 'string', 'regex:/^\d{4}-?\d{3}-?\d{4}$/'],
-            'position' => 'required|string|max:120',
+            'position' => $this->positionRules(),
             'email'    => 'required|email|max:255|unique:users,email',
-            'password' => ['required', 'string', 'confirmed', Password::min(8)->max(94)->mixedCase()->symbols()],
         ], self::CONTACT_NUMBER_MESSAGES);
 
         if ($this->seatsLeft() === 0) {
             return $this->limitReached();
         }
 
-        User::create([
+        $user = User::create([
             'name'     => $data['name'],
             'last_name' => $data['last_name'],
             'contact_number' => $data['contact_number'] ?? null,
             'position' => $data['position'],
             'email'    => $data['email'],
-            'password' => Hash::make($data['password']),
+            'password' => Hash::make(Str::random(48)),
             'role'     => $this->unitRole(),
         ] + $this->unitAttributes());
 
+        app(InitialAccountAccessService::class)->sendSetupLinks($user);
+
         return redirect()->route($this->unitPrefix() . '.users.index')
-            ->with('status', 'Account created for ' . $data['name'] . '.');
+            ->with('status', 'Account created for ' . $data['name'] . '. Email verification and password setup links were sent to ' . $user->email . '.');
     }
 
     public function edit(User $user)
     {
         $user = $this->findInUnit($user);
         $canManage = $this->isHead(auth()->user());
+        $canEditPosition = $this->canEditPosition(auth()->user(), $user);
         abort_unless($canManage || $user->id === auth()->id(), 403);
 
-        return view($this->unitPrefix() . '.users.create', ['editUser' => $user, 'canManage' => $canManage]);
+        return view($this->unitPrefix() . '.users.create', [
+            'editUser' => $user,
+            'canManage' => $canManage,
+            'canEditPosition' => $canEditPosition,
+        ]);
     }
 
     public function update(Request $request, User $user)
     {
         $user = $this->findInUnit($user);
         $canManage = $this->isHead(auth()->user());
+        $canEditPosition = $this->canEditPosition(auth()->user(), $user);
         abort_unless($canManage || $user->id === auth()->id(), 403);
 
         $data = $request->validate([
             'name'     => $this->nameRules(),
             'last_name' => ['required', 'string', 'max:120', new PersonName],
             'contact_number' => ['nullable', 'string', 'regex:/^\d{4}-?\d{3}-?\d{4}$/'],
-            'position' => [$canManage ? 'required' : 'nullable', 'string', 'max:120'],
+            'position' => $this->unitPrefix() === 'college' && $canManage && $user->id === auth()->id()
+                ? ['prohibited']
+                : $this->positionRules($canEditPosition),
             'email'    => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'password' => ['nullable', 'string', 'confirmed', Password::min(8)->max(94)->mixedCase()->symbols()],
         ], self::CONTACT_NUMBER_MESSAGES);
@@ -129,17 +142,33 @@ trait ManagesUnitUsers
         $user->name  = $data['name'];
         $user->last_name = $data['last_name'];
         $user->contact_number = $data['contact_number'] ?? null;
+        $emailChanged = $user->email !== $data['email'];
         $user->email = $data['email'];
-        if ($canManage) {
+        if ($canEditPosition) {
             $user->position = $data['position']; // only the head changes positions (and appoints heads)
         }
         if (!empty($data['password'])) {
             $user->password = Hash::make($data['password']);
         }
+        if ($emailChanged) {
+            $user->requires_email_verification = true;
+            $user->email_verified_at = null;
+        }
         $user->save();
+        $passwordChanged = ! empty($data['password']);
+        if ($passwordChanged) {
+            app(InitialAccountAccessService::class)->sendPasswordResetLink($user);
+        }
+        if ($emailChanged) {
+            $user->sendEmailVerificationNotification();
+        }
 
         return redirect()->route($this->unitPrefix() . '.users.index')
-            ->with('status', $user->id === auth()->id() ? 'Your account was updated.' : 'Account updated for ' . $user->name . '.');
+            ->with('status', $emailChanged
+                ? 'Email and account details updated. A verification link was sent to ' . $user->email . ($passwordChanged ? ' and a password reset link was emailed.' : '.')
+                : ($passwordChanged
+                    ? 'Account updated and a password reset link was sent to ' . $user->email . '.'
+                    : ($user->id === auth()->id() ? 'Your account was updated.' : 'Account updated for ' . $user->name . '.')));
     }
 
     public function deactivate(User $user)
@@ -225,6 +254,27 @@ trait ManagesUnitUsers
     {
         return $user->id === ($primaryId ?? $this->primaryId())
             || strcasecmp(trim((string) $user->position), $this->headTitle()) === 0;
+    }
+
+    protected function canEditPosition(User $actor, User $target): bool
+    {
+        return $this->isHead($actor)
+            && ($this->unitPrefix() !== 'college' || $actor->id !== $target->id);
+    }
+
+    protected function positionRules(bool $required = true): array
+    {
+        $rules = [$required ? 'required' : 'nullable', 'string', 'max:120'];
+
+        if ($this->unitPrefix() === 'college') {
+            $rules[] = function ($attribute, $value, $fail) {
+                if (strcasecmp(trim((string) $value), $this->headTitle()) === 0) {
+                    $fail('Only a GSU administrator can appoint the College Admin.');
+                }
+            };
+        }
+
+        return $rules;
     }
 
     /** 404 for accounts outside the signed-in user's college / organization. */

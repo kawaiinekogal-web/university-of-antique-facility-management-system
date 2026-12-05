@@ -17,12 +17,14 @@ class Facility extends Model
         'college_id',
         'description',
         'image_path',
+        'gallery_images',
         'is_active',
         'availability_status',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'gallery_images' => 'array',
     ];
 
     /** Bundled photos for the original venues, matched on the facility name. */

@@ -15,7 +15,6 @@ class GuestRequestStatusUpdate extends Mailable
     public function __construct(
         public string $requesterName,
         public string $trackingCode,
-        public string $lastName,
         public string $event,
         public array $details = []
     ) {}

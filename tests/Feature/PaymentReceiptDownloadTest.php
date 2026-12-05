@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\FormSubmission;
+use App\Models\User;
 use App\Http\Controllers\PaymentReceiptController;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Illuminate\Support\Facades\Storage;
@@ -42,6 +43,22 @@ class PaymentReceiptDownloadTest extends TestCase
         app(PaymentReceiptController::class)->show($submission);
     }
 
+    public function test_facilities_admin_can_preview_uploaded_receipt_inline(): void
+    {
+        $submission = $this->submission();
+        Storage::disk('payment_receipts')->put('receipts/receipt.pdf', '%PDF-1.4 receipt');
+        $admin = new User(['role' => 'admin']);
+        $admin->setAttribute('id', 1);
+        $this->actingAs($admin);
+
+        $response = app(PaymentReceiptController::class)->show($submission);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertStringStartsWith('inline;', $response->headers->get('Content-Disposition'));
+        $this->assertStringNotContainsString('sandbox', (string) $response->headers->get('Content-Security-Policy'));
+        $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
+    }
+
     public function test_payment_receipt_can_be_previewed_from_a_signed_tracker_link(): void
     {
         $submission = $this->submission();
@@ -52,7 +69,7 @@ class PaymentReceiptDownloadTest extends TestCase
         $this->assertSame(200, $response->getStatusCode());
         $this->assertStringStartsWith('inline;', $response->headers->get('Content-Disposition'));
         $this->assertSame('application/pdf', $response->headers->get('Content-Type'));
-        $this->assertSame('sandbox', $response->headers->get('Content-Security-Policy'));
+        $this->assertNull($response->headers->get('Content-Security-Policy'));
         $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
     }
 

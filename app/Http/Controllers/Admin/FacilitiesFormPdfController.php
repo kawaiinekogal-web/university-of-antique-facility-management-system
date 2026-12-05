@@ -40,8 +40,23 @@ class FacilitiesFormPdfController extends Controller
             $dateActivity .= ' to ' . $payload['date_end'];
         }
         $timeRange      = $payload['time_range'] ?? [];
+        $dailySchedules = $payload['daily_schedules'] ?? [];
+        $hasDailySchedules = is_array($dailySchedules) && count($dailySchedules) > 1;
         $timeActivity   = '';
-        if (!empty($timeRange['start']) && !empty($timeRange['end'])) {
+        if ($hasDailySchedules) {
+            $timeActivity = collect($dailySchedules)->map(function (array $schedule): string {
+                $date = ! empty($schedule['date'])
+                    ? \Carbon\Carbon::parse($schedule['date'])->format('M d, Y')
+                    : 'Date not set';
+                $range = $schedule['time_range'] ?? [];
+                $time = ! empty($range['start']) && ! empty($range['end'])
+                    ? $range['start'] . ' - ' . $range['end']
+                    : 'Time not set';
+                $venues = implode(', ', $schedule['facility_names'] ?? []);
+
+                return $date . ': ' . $time . ($venues ? ' · ' . $venues : '');
+            })->join('; ');
+        } elseif (!empty($timeRange['start']) && !empty($timeRange['end'])) {
             $timeActivity = $timeRange['start'].' - '.$timeRange['end'];
         }
         $purpose        = $payload['purpose'] ?? '';
@@ -52,6 +67,24 @@ class FacilitiesFormPdfController extends Controller
         }
 
         $equipment = $payload['equipment'] ?? [];
+        if ($hasDailySchedules) {
+            $equipmentKeys = ['monobloc_chair', 'table', 'electric_fan', 'rostrum', 'flag', 'sound', 'led'];
+            $equipment = array_fill_keys($equipmentKeys, 0);
+            $dailyEquipment = collect($dailySchedules)->map(function (array $schedule): string {
+                $items = \App\Models\FormSubmission::equipmentItems([
+                    'equipment' => $schedule['equipment'] ?? [],
+                    'equipment_others' => $schedule['equipment_others'] ?? [],
+                ])->map(fn ($item) => $item['qty'] . ' × ' . $item['label'])->join(', ');
+
+                return ($schedule['date'] ?? 'Date not set') . ': ' . ($items ?: 'No equipment requested');
+            })->join('; ');
+            $purpose .= ' | Daily equipment: ' . $dailyEquipment;
+            foreach ($dailySchedules as $schedule) {
+                foreach ($equipmentKeys as $key) {
+                    $equipment[$key] += (int) ($schedule['equipment'][$key] ?? 0);
+                }
+            }
+        }
 
         $notedName = $payload['noted_signatory_name'] ?? '';
         $notedDatetime = $payload['noted_datetime'] ?? '';
@@ -77,8 +110,8 @@ class FacilitiesFormPdfController extends Controller
             'TRACK OVAL'      => 'track_oval',
         ];
 
-        $checked = '✔';
-        $unchecked = '';
+        $checked = '✓';
+        $unchecked = ' ';
 
         $venueCheckboxes = [
             'busalian_hall'  => $unchecked,

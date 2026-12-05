@@ -37,6 +37,17 @@ class PublicRequestAddressTest extends TestCase
             ->assertSessionHasErrors(['street_address', 'barangay', 'city_municipality', 'province', 'country']);
     }
 
+    public function test_guest_can_mark_their_organization_as_not_applicable(): void
+    {
+        $this->submit(['organization' => '', 'organization_na' => '1'])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect();
+
+        $submission = FormSubmission::where('payload->email', 'guest@example.test')->latest('id')->firstOrFail();
+        $this->assertSame('N/A', $submission->requester_unit);
+        $this->assertSame('N/A', $submission->payload['organization']);
+    }
+
     private function submit(array $address)
     {
         Mail::fake();
@@ -48,11 +59,18 @@ class PublicRequestAddressTest extends TestCase
             'availability_status' => 'available',
         ]);
 
-        return $this->post('/request-facility', array_merge([
+        return $this->withSession([
+            'guest_email_verification' => [
+                'email' => 'guest@example.test',
+                'code' => '123456',
+                'expires_at' => now()->addMinutes(10)->timestamp,
+            ],
+        ])->post('/request-facility', array_merge([
             'client_name' => 'Maria Jo',
             'last_name' => 'Dela Cruz',
             'contact_number' => '0917-123-4567',
             'email' => 'guest@example.test',
+            'email_verification_code' => '123456',
             'organization' => 'Community Partner',
             'noted_signatory_id' => 'custom',
             'noted_signatory_custom' => 'Barangay Captain',
@@ -60,7 +78,7 @@ class PublicRequestAddressTest extends TestCase
             'start_time' => '09:00',
             'end_time' => '10:00',
             'facility_ids' => [$facility->id],
-            'purpose' => 'Community assembly',
+            'purpose' => str_pad('Community assembly', 100, ' details'),
             'number_of_persons' => 50,
         ], $address));
     }

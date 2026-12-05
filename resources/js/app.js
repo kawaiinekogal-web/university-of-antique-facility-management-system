@@ -1,5 +1,6 @@
 import './bootstrap';
 import './reservation-calendar';
+import './form-wizard';
 
 let confirmedForm = null;
 

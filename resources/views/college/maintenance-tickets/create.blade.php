@@ -78,8 +78,9 @@
             </div>
             <div class="mtc-body">
                 <label for="issue_description" class="pk-sr">Message</label>
-                <textarea id="issue_description" name="issue_description" rows="7" maxlength="10000" required
-                          class="pk-input" placeholder="Describe the repair or maintenance needed, including where and when you noticed it.">{{ old('issue_description') }}</textarea>
+                <textarea id="issue_description" name="issue_description" rows="7" minlength="100" maxlength="10000" required
+                          class="pk-input" placeholder="Describe the repair or maintenance needed, including where and when you noticed it. Use at least 100 characters.">{{ old('issue_description') }}</textarea>
+                @error('issue_description')<p class="pk-error">{{ $message }}</p>@enderror
                 <span class="mtc-count" id="msg-count" aria-live="polite">0 / 10,000</span>
             </div>
             <div class="mtc-foot">

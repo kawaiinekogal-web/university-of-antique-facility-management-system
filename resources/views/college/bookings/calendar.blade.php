@@ -43,7 +43,7 @@
         </div>
         <div class="pk-stat">
             <div>
-                <p class="pk-stat-label">Facilities booked</p>
+                <p class="pk-stat-label">Facilities with reservations</p>
                 <p class="pk-stat-value">{{ $booked }} <span class="pk-stat-of">/ {{ $items->count() }}</span></p>
                 <p class="pk-stat-hint">At least one reservation</p>
             </div>
@@ -84,7 +84,7 @@
                         <p class="ccal-name">{{ $facility->name }}</p>
                         <p class="ccal-owner">{{ $owner }}</p>
                     </div>
-                    <div class="ccal-count"><strong>{{ $count }}</strong><span>booked</span></div>
+                    <div class="ccal-count"><strong>{{ $count }}</strong><span>{{ $count === 1 ? 'reservation' : 'reservations' }}</span></div>
                 </div>
                 <div class="ccal-tile-foot">
                     <span class="pk-pill {{ $tone }}">{{ ucfirst($status) }}</span>

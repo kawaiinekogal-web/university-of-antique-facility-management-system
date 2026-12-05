@@ -27,7 +27,7 @@ class GsuFormController extends Controller
             'requester_contact' => 'nullable|string|max:50',
             'date_activity'     => 'required|date',
             'time_activity'     => 'required|string|max:100',
-            'purpose'           => 'required|string|max:500',
+            'purpose'           => 'required|string|min:100|max:500',
         ]);
 
         $venueLabels = [
@@ -73,6 +73,24 @@ class GsuFormController extends Controller
         $template->setValue('venues_selected',   implode(', ', $selectedVenues));
         $template->setValue('venue_others',      $request->input('venue_others', ''));
 
+        $venueCheckboxes = [
+            'busalian_hall' => 'busalian_hall',
+            'paghiusa_hall' => 'paghiusa_hall',
+            'e_hub' => 'ehub',
+            'balay_ni_juan' => 'balay_ni_juan',
+            'ict_avr' => 'ict_avr',
+            'cea_avr' => 'cea_avr',
+            'cba_avr' => 'cba_avr',
+            'new_avr' => 'new_avr',
+            'grand_stand' => 'grandstand',
+            'covered_gym' => 'covered_gym',
+            'track_oval' => 'track_oval',
+        ];
+        foreach ($venueCheckboxes as $input => $placeholder) {
+            $template->setValue($placeholder, $request->boolean($input) ? '✓' : ' ');
+        }
+        $template->setValue('others', trim((string) $request->input('venue_others')) !== '' ? '✓' : ' ');
+
         $template->setValue('qty_monobloc',      $request->input('qty_monobloc', ''));
         $template->setValue('qty_table',         $request->input('qty_table', ''));
         $template->setValue('qty_fan',           $request->input('qty_fan', ''));
@@ -112,7 +130,7 @@ class GsuFormController extends Controller
             'department'         => 'required|string|max:255',
             'requester_contact'  => 'nullable|string|max:50',
             'repair_location'    => 'required|string|max:255',
-            'problem_description'=> 'required|string|max:1000',
+            'problem_description'=> 'required|string|min:100|max:1000',
         ]);
 
         $check  = fn(bool $v) => $v ? '[✓]' : '[ ]';

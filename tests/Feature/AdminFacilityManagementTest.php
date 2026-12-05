@@ -27,11 +27,35 @@ class AdminFacilityManagementTest extends TestCase
             ->assertRedirect(route('admin.facilities.index'));
 
         $this->assertDatabaseHas('facilities', ['id' => $facility->id, 'is_active' => false]);
+        $this->assertFalse($facility->fresh()->is_active);
+        $this->get(route('admin.facilities.index'))
+            ->assertOk()
+            ->assertSee('Deactivated');
 
         $this->patch(route('admin.facilities.activate', $facility))
             ->assertRedirect(route('admin.facilities.index'));
 
         $this->assertDatabaseHas('facilities', ['id' => $facility->id, 'is_active' => true]);
+    }
+
+    public function test_admin_user_deactivation_persists_inactive_status(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $user = User::factory()->create(['name' => 'Jordan Staff', 'role' => 'facility_staff']);
+
+        $this->actingAs($admin)
+            ->patch(route('admin.users.deactivate', $user))
+            ->assertRedirect(route('admin.users.index'));
+
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'is_active' => false]);
+        $this->assertFalse($user->fresh()->is_active);
+
+        $response = $this->get(route('admin.users.index'))->assertOk()
+            ->assertSee('aria-label="Jordan Staff is deactivated"', false)
+            ->assertDontSee('aria-label="Deactivate Jordan Staff"', false);
+        $adminTeam = explode('<h2 class="pk-section-title">All users</h2>', $response->getContent(), 2)[0];
+
+        $this->assertStringNotContainsString('Jordan Staff', $adminTeam);
     }
 
     public function test_admin_facility_page_uses_manage_controls_without_a_delete_action(): void

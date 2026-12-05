@@ -8,6 +8,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap" rel="stylesheet">
 
 @php
+  $welcomeTitle = \App\Models\SiteSetting::where('key', 'welcome_title')->value('value') ?: 'Kruhay Bambuhay!';
+  $welcomeText = \App\Models\SiteSetting::where('key', 'welcome_text')->value('value');
+  $welcomeText = $welcomeText ?: 'Welcome to the University of Antique Facility Management System. The General Services Unit (GSU) is committed to providing top-tier logistical support, preventive maintenance, and administrative assistance across campus facilities.';
   // "Next on the calendar": soonest reservation from today on, from the same month data the calendar below shows
   $todayStart = now()->startOfDay();
   $upcoming = collect($days ?? [])
@@ -102,14 +105,8 @@ document.addEventListener('DOMContentLoaded', function () {
 {{-- WELCOME + SIGN IN --}}
 <section class="ul-welcome" id="about">
   <div class="ul-welcome-copy">
-    <h2>Kruhay Bambuhay!</h2>
-    <p>
-      Welcome to the University of Antique Facility Management System. The General Services Unit (GSU)
-      is committed to providing top-tier logistical support, preventive maintenance, and administrative assistance
-      across campus facilities. Our services ensure that physical spaces, venue reservations, and event systems
-      run seamlessly to promote a productive academic and communal life for all internal organizational units
-      and college personnel.
-    </p>
+    <h2>{{ $welcomeTitle }}</h2>
+    <p>{{ $welcomeText }}</p>
     <a class="ul-text-link" href="{{ route('public.rates') }}">See venue rates
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
     </a>
@@ -171,7 +168,7 @@ document.addEventListener('DOMContentLoaded', function () {
   <div class="ua-track-inner">
     <div class="ua-track-copy">
       <h2 id="ua-track-title">Track a request or booking</h2>
-      <p>No sign-in needed. Enter the tracking code and exact last name. New facility tracking codes are protected against guessing; older codes remain valid.</p>
+      <p>No sign-in needed. Enter your tracking code to check the status. FM-YYYY-ID codes also need the request email.</p>
     </div>
 
     <form class="ua-track-form" id="ua-track-form" novalidate data-endpoint="{{ route('ticket.lookup') }}" data-csrf-token="{{ csrf_token() }}" role="search" aria-label="Facility request status">
@@ -184,11 +181,11 @@ document.addEventListener('DOMContentLoaded', function () {
             <input id="ua-track-code" name="code" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="48" placeholder="FM-ABCD-EFGH" aria-describedby="ua-track-code-err">
           </div>
         </div>
-        <div class="ua-track-seg" data-for="ua-track-last">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>
+        <div class="ua-track-seg" data-for="ua-track-email" id="ua-track-email-wrap" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
           <div class="ua-track-seg-text">
-            <label for="ua-track-last">Requester&rsquo;s last name</label>
-            <input id="ua-track-last" name="last_name" type="text" autocomplete="family-name" maxlength="120" placeholder="Last name provided for tracking" aria-describedby="ua-track-last-err" required>
+            <label for="ua-track-email">Email used on the request</label>
+            <input id="ua-track-email" name="email" type="email" maxlength="255" autocomplete="email" aria-describedby="ua-track-code-err">
           </div>
         </div>
         <button type="submit" class="ua-track-submit">
@@ -199,7 +196,6 @@ document.addEventListener('DOMContentLoaded', function () {
       <div class="ua-track-errors">
         <span aria-hidden="true"></span>
         <p class="ua-track-error" id="ua-track-code-err" aria-live="polite"></p>
-        <p class="ua-track-error" id="ua-track-last-err" aria-live="polite"></p>
       </div>
       <div class="ua-track-meta">
         <ul class="ua-track-legend" data-kind="FM" aria-label="Facility request statuses">
@@ -280,7 +276,8 @@ document.addEventListener('DOMContentLoaded', function () {
   const dialog = document.getElementById('ua-track-dialog');
   if (!form || !dialog) return;
   const codeInput = document.getElementById('ua-track-code');
-  const lastInput = document.getElementById('ua-track-last');
+  const emailInput = document.getElementById('ua-track-email');
+  const emailWrap = document.getElementById('ua-track-email-wrap');
   const typeSelect = document.getElementById('ua-track-type');
   const $ = (id) => document.getElementById(id);
 
@@ -297,14 +294,14 @@ document.addEventListener('DOMContentLoaded', function () {
   };
   // Status sets per request type. FM = facility request, BK = booking, RM = repair & maintenance.
   const common = {
-    notfound: { label: 'No match found', tone: '#475569', bg: '#F1F5F9', icon: 'search', msg: 'No matching request or booking was found. Check the tracking code and exact last name.' },
+    notfound: { label: 'No match found', tone: '#475569', bg: '#F1F5F9', icon: 'search', msg: 'No matching request or booking was found. Check the tracking code and, for FM-YYYY-ID codes, the request email.' },
     busy:     { label: 'Too many searches', tone: '#475569', bg: '#F1F5F9', icon: 'clock', msg: 'Please wait a minute, then try again.' },
     offline:  { label: 'Lookup not available yet', tone: '#475569', bg: '#F1F5F9', icon: 'plug', msg: 'Online status tracking isn’t available right now. Please try again or contact the GSU office.' }
   };
   const kinds = {
     FM: {
       name: 'Facility request', example: 'FM-ABCD-EFGH',
-      hint: 'Enter the 8-character code from your confirmation and the exact last name. Older FM codes still work.',
+      hint: 'Enter the tracking code from your confirmation. Older FM-YYYY-ID codes also need the request email.',
       states: {
         pending:     { title: 'Waiting for review', label: 'Pending', tone: '#B45309', bg: '#FFFBEB', icon: 'clock', msg: 'Your request was received and is waiting for GSU review.' },
         pending_payment: { title: 'Payment being confirmed', label: 'Pending payment', tone: '#B45309', bg: '#FFFBEB', icon: 'clock', msg: 'Your request is awaiting payment review.' },
@@ -319,7 +316,7 @@ document.addEventListener('DOMContentLoaded', function () {
     },
     RM: {
       name: 'Repair & maintenance', example: 'RM-20261019-AB12CD',
-      hint: 'Enter the code and the exact last name provided for tracking.',
+      hint: 'Enter the code provided for tracking.',
       states: {
         notified: { title: 'Admins notified', label: 'Notified', tone: '#475569', bg: '#F1F5F9', icon: 'bell', msg: 'Your repair request reached the facility administrators and is waiting to be scheduled.' },
         pending:  { title: 'Waiting to start', label: 'Pending', tone: '#B45309', bg: '#FFFBEB', icon: 'clock', msg: 'Your repair is queued and will start once a team is assigned.' },
@@ -330,7 +327,7 @@ document.addEventListener('DOMContentLoaded', function () {
     },
     BK: {
       name: 'Facility booking', example: 'BKG-20261025173245-11-ABC123',
-      hint: 'Enter the booking code and the exact last name provided for tracking.',
+      hint: 'Enter the booking code provided for tracking.',
       states: {
       pending:     { title: 'Booking awaiting confirmation', label: 'Pending', tone: '#B45309', bg: '#FFFBEB', icon: 'clock', msg: 'This booking is waiting for confirmation. See the requested details below.' },
       reserved:    { title: 'Booking reserved', label: 'Reserved', tone: '#1D4ED8', bg: '#EFF6FF', icon: 'check', msg: 'This reservation is confirmed. See the booking details below.' },
@@ -387,6 +384,14 @@ document.addEventListener('DOMContentLoaded', function () {
     const amountRow = kind === 'FM' && approvedStatus && result.amount_due != null
       ? [[result.payment_status === 'pending_payment' ? 'Amount due' : 'Venue fee', peso(result.amount_due)]]
       : [];
+    const dailyScheduleRow = kind === 'FM' && Array.isArray(result.daily_schedules) && result.daily_schedules.length
+      ? [['Schedule by day', result.daily_schedules.map(day => [
+          day.date,
+          day.time,
+          day.venues?.length ? 'Venues: ' + day.venues.join(', ') : '',
+          day.equipment?.length ? 'Equipment: ' + day.equipment.join(', ') : ''
+        ].filter(Boolean).join(' · ')).join('; ')]]
+      : [];
     const rows = (kind === 'RM'
       ? [['Facility', result.venue], ['Subject', result.subject], ['Sent', result.sent]]
       : [
@@ -394,6 +399,7 @@ document.addEventListener('DOMContentLoaded', function () {
           ...(kind === 'BK' ? [['Purpose', result.purpose]] : []),
           ['Date', result.date],
           ['Time', result.time],
+          ...dailyScheduleRow,
           ...(kind === 'FM' && approvedStatus && result.payment_status ? [['Payment', paymentLabels[result.payment_status] || result.payment_status.replaceAll('_', ' ')]] : []),
           ...amountRow,
           ...(kind === 'FM' && result.status_note ? [['GSU note', result.status_note]] : [])
@@ -473,9 +479,20 @@ document.addEventListener('DOMContentLoaded', function () {
     $('ua-track-hint-text').innerHTML = k.hint;
     form.querySelectorAll('.ua-track-legend').forEach(ul => { ul.hidden = ul.dataset.kind !== typeSelect.value; });
     if (codeInput.getAttribute('aria-invalid') === 'true') setError(codeInput, 'ua-track-code-err', '');
+    updateLegacyEmailField();
   }
   typeSelect.addEventListener('change', function () { applyKind(); codeInput.focus(); });
   applyKind();
+
+  function updateLegacyEmailField() {
+    const required = typeSelect.value === 'FM' && /^FM-\d{4}-\d{1,10}$/i.test(codeInput.value.trim());
+    emailWrap.hidden = !required;
+    emailInput.required = required;
+    if (!required) {
+      emailInput.value = '';
+      if (emailInput.getAttribute('aria-invalid') === 'true') setError(emailInput, 'ua-track-code-err', '');
+    }
+  }
 
   codeInput.addEventListener('input', function () {
     const rawCode = codeInput.value.toUpperCase().replace(/\s+/g, '');
@@ -488,16 +505,14 @@ document.addEventListener('DOMContentLoaded', function () {
       codeInput.value = rawCode;
     }
     if (codeInput.getAttribute('aria-invalid') === 'true') setError(codeInput, 'ua-track-code-err', '');
+    updateLegacyEmailField();
   });
-  if (lastInput) {
-    lastInput.addEventListener('input', function () {
-      if (lastInput.getAttribute('aria-invalid') === 'true') setError(lastInput, 'ua-track-last-err', '');
-    });
-  }
+  emailInput.addEventListener('input', function () {
+    if (emailInput.getAttribute('aria-invalid') === 'true') setError(emailInput, 'ua-track-code-err', '');
+  });
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     const code = codeInput.value.trim().toUpperCase();
-    const last = lastInput ? lastInput.value.trim() : '';
     const kind = typeSelect.value, k = kinds[kind];
     const codePatterns = {
       FM: /^(?:[A-Z0-9]{8}|[A-Z0-9]{4}-[A-Z0-9]{4}|FM-(?:[A-Z0-9]{8}|[A-Z0-9]{4}-[A-Z0-9]{4}|\d{4}-\d{1,10}(?:-[A-F0-9]{20})?))$/,
@@ -506,9 +521,15 @@ document.addEventListener('DOMContentLoaded', function () {
     };
     const codeOk = setError(codeInput, 'ua-track-code-err',
       !code ? 'Enter your tracking code.' : (!codePatterns[kind].test(code) ? 'Enter a valid ' + k.name.toLowerCase() + ' code, e.g. ' + k.example + '.' : ''));
-    const lastOk = setError(lastInput, 'ua-track-last-err', !last ? 'Enter the exact tracking last name.' : '');
     if (!codeOk) { codeInput.focus(); return; }
-    if (!lastOk) { lastInput.focus(); return; }
+    updateLegacyEmailField();
+    if (!setError(emailInput, 'ua-track-code-err',
+      emailInput.required && (!emailInput.value.trim() || !emailInput.checkValidity())
+        ? 'Enter a valid email address used on the request.'
+        : '')) {
+      emailInput.focus();
+      return;
+    }
 
     const endpoint = form.dataset.endpoint;
     if (!endpoint) { window.uaShowTicketResult({ kind: kind, status: 'offline', code: code }); return; }
@@ -522,18 +543,11 @@ document.addEventListener('DOMContentLoaded', function () {
       body: JSON.stringify({
         type: kind,
         code: code,
-        last_name: last
+        email: emailInput.value.trim()
       })
     })
       .then(r => r.ok ? r.json() : (r.status === 429 ? { status: 'busy' } : { status: 'notfound' }))
-      .then(data => {
-        if (data.status === 'needs_last_name' && lastInput) {
-          setError(lastInput, 'ua-track-last-err', 'Enter the exact tracking last name.');
-          lastInput.focus();
-          return;
-        }
-        window.uaShowTicketResult(Object.assign({ kind: kind, code: code }, data));
-      })
+      .then(data => window.uaShowTicketResult(Object.assign({ kind: kind, code: code }, data)))
       .catch(() => window.uaShowTicketResult({ kind: kind, status: 'offline', code: code }));
   });
 
@@ -572,6 +586,7 @@ document.addEventListener('DOMContentLoaded', function () {
     [$name, $blurb] = $venueCopy[preg_replace('/[^a-z]/', '', strtolower($f->name))] ?? [$f->name, null];
     $desc = trim((string) $f->description);
     return [
+      'id'   => $f->id,
       'name' => $name,
       'img'  => $f->photo_url,
       // Seeded rows repeat the name as the description; prefer the curated blurb then.
@@ -611,8 +626,9 @@ document.addEventListener('DOMContentLoaded', function () {
             @endif
           </div>
           <div class="ua-fac-body">
-            <h3>{{ $facility['name'] }}</h3>
+            <h3><a href="{{ route('public.facility-calendar', $facility['id']) }}">{{ $facility['name'] }}</a></h3>
             <p class="ua-fac-desc">{{ \Illuminate\Support\Str::limit($facility['desc'], 140) }}</p>
+            <a class="ul-text-link" href="{{ route('public.facility-calendar', $facility['id']) }}">View booked dates</a>
           </div>
         </article>
       @endforeach

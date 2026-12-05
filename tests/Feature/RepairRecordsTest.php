@@ -70,7 +70,7 @@ class RepairRecordsTest extends TestCase
         );
     }
 
-    public function test_admin_can_complete_a_repair_ticket_as_replacement(): void
+    public function test_replacement_stays_open_until_requester_confirms_resolution(): void
     {
         Carbon::setTestNow('2026-07-14 12:00:00');
         $admin = User::create([
@@ -99,13 +99,13 @@ class RepairRecordsTest extends TestCase
         Carbon::setTestNow('2026-07-14 12:00:00');
 
         $notifications = \Mockery::mock(NotificationService::class);
-        $notifications->shouldReceive('notifyUser')->once();
+        $notifications->shouldReceive('notifyUser')->twice();
+        $notifications->shouldReceive('notifyRepairTeam')->once();
         $this->app->instance(NotificationService::class, $notifications);
 
         $this->actingAs($admin)
             ->put(route('admin.maintenance-tickets.update', $ticket), [
                 'status' => 'replacement',
-                'admin_remarks' => 'The unit is beyond repair and needs replacing.',
                 'failure_reason' => 'The motor has failed.',
                 'resolution_action' => 'The technician inspected and isolated the unit.',
             ])
@@ -113,8 +113,31 @@ class RepairRecordsTest extends TestCase
 
         $ticket->refresh();
         $this->assertSame('replacement', $ticket->status);
-        $this->assertNotNull($ticket->completed_at);
+        $this->assertNull($ticket->completed_at);
         $this->assertSame('The motor has failed.', $ticket->failure_reason);
+        $this->assertFalse($ticket->isClosed());
+
+        $this->actingAs($admin)
+            ->put(route('admin.maintenance-tickets.update', $ticket), [
+                'status' => 'success',
+                'failure_reason' => 'The motor has failed.',
+                'resolution_action' => 'The replacement was installed.',
+            ])
+            ->assertRedirect(route('admin.maintenance-tickets.show', $ticket));
+
+        $ticket->refresh();
+        $this->assertSame('awaiting_confirmation', $ticket->status);
+        $this->assertNull($ticket->completed_at);
+        $this->assertFalse($ticket->isClosed());
+
+        $this->actingAs($requester)
+            ->post(route('college.maintenance-tickets.confirm-resolution', $ticket), ['confirmed' => '1'])
+            ->assertRedirect(route('college.maintenance-tickets.show', $ticket));
+
+        $ticket->refresh();
+        $this->assertSame('success', $ticket->status);
+        $this->assertNotNull($ticket->completed_at);
+        $this->assertTrue($ticket->isClosed());
     }
 
     private function ticket(User $requester, Facility $facility, string $status, string $receivedAt): MaintenanceTicket

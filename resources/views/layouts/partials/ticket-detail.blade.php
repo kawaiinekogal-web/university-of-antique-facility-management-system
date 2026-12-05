@@ -9,6 +9,7 @@
         'ongoing'  => ['In progress',       'is-info'],
         'success'  => ['Completed',         'is-good'],
         'replacement' => ['Needs replacement', 'is-bad'],
+        'awaiting_confirmation' => ['Awaiting your confirmation', 'is-warn'],
     ];
     [$statusLabel, $statusTone] = $statusMeta[$ticket->status] ?? [ucfirst(str_replace('_', ' ', (string) $ticket->status)), 'is-neutral'];
 
@@ -18,6 +19,8 @@
         'notified' => ['done' => 1, 'current' => 1, 'sub' => 'Admins notified'],
         'pending'  => ['done' => 2, 'current' => 2, 'sub' => 'Waiting for a team'],
         'ongoing'  => ['done' => 2, 'current' => 2, 'sub' => 'Team on it'],
+        'replacement' => ['done' => 2, 'current' => 2, 'sub' => 'Replacement required'],
+        'awaiting_confirmation' => ['done' => 3, 'current' => 3, 'sub' => 'Confirm the repair is resolved'],
         'success'  => ['done' => 4, 'current' => null, 'sub' => null],
     ];
     $state   = $flow[$ticket->status] ?? null;
@@ -77,11 +80,26 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg>
                 <div>
                     <strong>Repair {{ strtolower($statusLabel) }}</strong>
-                    <span>{{ $ticket->status === 'replacement' ? 'The item couldn\'t be repaired and needs to be replaced. See the reason from GSU below.' : 'This request is no longer active.' }}</span>
+                    <span>This request is no longer active.</span>
                 </div>
             </div>
         @endif
     </section>
+
+    @if (isset($conversation) && $ticket->requester_id === auth()->id() && $ticket->status === 'awaiting_confirmation')
+        <section class="rqd-card" aria-labelledby="confirm-resolution-title">
+            <h2 class="rqd-card-title" id="confirm-resolution-title">Confirm the repair is resolved</h2>
+            <p class="rqd-muted">GSU marked this work ready for your review. Confirm only if the issue has been fixed.</p>
+            <form method="POST" action="{{ route('college.maintenance-tickets.confirm-resolution', $ticket) }}">
+                @csrf
+                <label class="pk-check">
+                    <input type="checkbox" name="confirmed" value="1" required>
+                    <span>I confirm that this repair or maintenance issue is resolved.</span>
+                </label>
+                <button type="submit" class="pk-btn u-mt-12">Confirm resolution</button>
+            </form>
+        </section>
+    @endif
 
     <div class="rqd-grid">
         <div class="rqd-side">
@@ -130,16 +148,14 @@
 
         <div class="rqd-side">
             {{-- Administrator update --}}
-            <section class="rqd-card">
-                <h2 class="rqd-card-title">{{ $ticket->status === 'replacement' ? 'Reason for replacement' : 'Administrator update' }}</h2>
-                @if ($ticket->admin_remarks)
+            @if ($ticket->admin_remarks)
+                <section class="rqd-card">
+                    <h2 class="rqd-card-title">Previous administrator update</h2>
                     <p class="rqd-pre rqd-remark">{{ $ticket->admin_remarks }}</p>
-                @else
-                    <p class="rqd-muted">No update yet. The facility administrators will post progress here.</p>
-                @endif
-            </section>
+                </section>
+            @endif
 
-            @if (in_array($ticket->status, ['replacement', 'failed'], true))
+            @if (in_array($ticket->status, ['replacement', 'awaiting_confirmation', 'failed'], true) || $ticket->failure_reason)
                 <section class="rqd-card">
                     <h2 class="rqd-card-title">Failure report</h2>
                     <dl class="rqd-rows">

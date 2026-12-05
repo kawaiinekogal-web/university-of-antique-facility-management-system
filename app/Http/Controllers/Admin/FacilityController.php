@@ -22,10 +22,15 @@ class FacilityController extends Controller
 
     public function store(StoreFacilityRequest $request)
     {
-        $validated = $request->safe()->except(['image', 'remove_image']);
+        $validated = $request->safe()->except(['image', 'remove_image', 'gallery_images']);
 
         if ($request->hasFile('image')) {
             $validated['image_path'] = $request->file('image')->store('facilities', 'public');
+        }
+        if ($request->hasFile('gallery_images')) {
+            $validated['gallery_images'] = collect($request->file('gallery_images'))
+                ->map(fn ($image) => $image->store('facilities/gallery', 'public'))
+                ->all();
         }
 
         Facility::create($validated);
@@ -41,7 +46,14 @@ class FacilityController extends Controller
 
     public function update(StoreFacilityRequest $request, Facility $facility)
     {
-        $validated = $request->safe()->except(['image', 'remove_image']);
+        $validated = $request->safe()->except(['image', 'remove_image', 'gallery_images']);
+        $oldGalleryImages = null;
+        if ($request->hasFile('gallery_images')) {
+            $oldGalleryImages = $facility->gallery_images ?? [];
+            $validated['gallery_images'] = collect($request->file('gallery_images'))
+                ->map(fn ($image) => $image->store('facilities/gallery', 'public'))
+                ->all();
+        }
 
         if ($request->hasFile('image') || $request->boolean('remove_image')) {
             $oldImage = $facility->image_path;
@@ -64,6 +76,9 @@ class FacilityController extends Controller
         // Delete the replaced file only after the new path is saved.
         if (! empty($oldImage)) {
             Storage::disk('public')->delete($oldImage);
+        }
+        if ($oldGalleryImages !== null) {
+            Storage::disk('public')->delete($oldGalleryImages);
         }
 
         return redirect()->route('admin.facilities.index')

@@ -12,26 +12,15 @@ class SampleUsersSeeder extends Seeder
     public function run(): void
     {
         $accounts = [
-            ['name' => 'Alicia Mae Navarro', 'last_name' => 'Navarro', 'email' => 'navarroalicia@gsu.com', 'role' => 'admin', 'position' => 'GSU Administrator'],
-            ['name' => 'Rafael Anton Villanueva', 'last_name' => 'Villanueva', 'email' => 'villanuevarafael@gsu.com', 'role' => 'admin', 'position' => 'GSU Administrator'],
-            ['name' => 'Carmela Joy Delos Reyes', 'last_name' => 'Delos Reyes', 'email' => 'delosreyescarmela@gsu.com', 'role' => 'admin', 'position' => 'GSU Administrator'],
-            ['name' => 'Miguel Andres Dela Cruz', 'last_name' => 'Dela Cruz', 'email' => 'delacruzmiguel@psits.com', 'role' => 'org_staff', 'position' => 'Organization Representative', 'organization_name' => 'PSITS'],
-            ['name' => 'Elena Sofia Marquez', 'last_name' => 'Marquez', 'email' => 'marquezelena@cmg.com', 'role' => 'college_staff', 'position' => 'College Representative', 'college_name' => 'CMG'],
-            ['name' => 'Noah Gabriel Alvarado', 'last_name' => 'Alvarado', 'email' => 'alvaradonoah@ccis.com', 'role' => 'college_staff', 'position' => 'College Representative', 'college_name' => 'CCIS'],
-            ['name' => 'Isabella Mae Ledesma', 'last_name' => 'Ledesma', 'email' => 'ledesmaisabella@cea.com', 'role' => 'college_staff', 'position' => 'College Representative', 'college_name' => 'CEA'],
-
-            ['name' => 'Patricia Mae Salazar', 'last_name' => 'Salazar', 'email' => 'adminA@example.com', 'role' => 'admin', 'position' => 'GSU Admin'],
-            ['name' => 'Ramon Luis Villareal', 'last_name' => 'Villareal', 'email' => 'adminB@example.com', 'role' => 'admin', 'position' => 'GSU Admin'],
-            ['name' => 'Maria Luisa Villanueva', 'last_name' => 'Villanueva', 'email' => 'college@ccis.com', 'role' => 'college_staff', 'position' => 'Dean', 'college_name' => 'CCIS'],
-            ['name' => 'Adrian Miguel Cortez', 'last_name' => 'Cortez', 'email' => 'staff.ccis@example.com', 'role' => 'college_staff', 'position' => 'Program Head', 'college_name' => 'CCIS'],
-            ['name' => 'Daniel Miguel Fortunato', 'last_name' => 'Fortunato', 'email' => 'college@cea.com', 'role' => 'college_staff', 'position' => 'Dean', 'college_name' => 'CEA'],
-            ['name' => 'Elena Rose Delos Reyes', 'last_name' => 'Delos Reyes', 'email' => 'staff.cea@example.com', 'role' => 'college_staff', 'position' => 'Program Head', 'college_name' => 'CEA'],
-            ['name' => 'Sofia Camille Mendoza', 'last_name' => 'Mendoza', 'email' => 'adminC@example.com', 'role' => 'college_staff', 'position' => 'Faculty Coordinator', 'college_name' => 'CEA'],
-            ['name' => 'Andrea Nicole Flores', 'last_name' => 'Flores', 'email' => 'college@cmg.com', 'role' => 'college_staff', 'position' => 'Dean', 'college_name' => 'CMG'],
-            ['name' => 'Gabriel Tomas Mendoza', 'last_name' => 'Mendoza', 'email' => 'staff.cmg@example.com', 'role' => 'college_staff', 'position' => 'Program Head', 'college_name' => 'CMG'],
-            ['name' => 'Joshua Miguel Ferrer', 'last_name' => 'Ferrer', 'email' => 'provincial.ccis@example.com', 'role' => 'org_staff', 'position' => 'Organization Representative', 'organization_name' => 'Provincial CCIS'],
-            ['name' => 'Samantha Joy Dela Cruz', 'last_name' => 'Dela Cruz', 'email' => 'provincial.psits@example.com', 'role' => 'org_staff', 'position' => 'Organization Representative', 'organization_name' => 'PSITS'],
-            ['name' => 'Test User', 'last_name' => 'User', 'email' => 'test@example.com', 'role' => 'viewer'],
+            ['name' => 'Alex Santos', 'last_name' => 'Santos', 'email' => 'santos.alex@gsu.com', 'role' => 'admin', 'position' => 'GSU Administrator'],
+            ['name' => 'Jamie Reyes', 'last_name' => 'Reyes', 'email' => 'reyes.jamie@gsu.com', 'role' => 'admin', 'position' => 'GSU Administrator'],
+            ['name' => 'Taylor Cruz', 'last_name' => 'Cruz', 'email' => 'cruz.taylor@gsu.com', 'role' => 'admin', 'position' => 'GSU Administrator'],
+            ['name' => 'Morgan Navarro', 'last_name' => 'Navarro', 'email' => 'navarro.morgan@cmg.com', 'role' => 'college_staff', 'position' => 'College Main Staff', 'college_name' => 'CMG'],
+            ['name' => 'Riley Bautista', 'last_name' => 'Bautista', 'email' => 'bautista.riley@ccis.com', 'role' => 'college_staff', 'position' => 'College Main Staff', 'college_name' => 'CCIS'],
+            ['name' => 'Jordan Mendoza', 'last_name' => 'Mendoza', 'email' => 'mendoza.jordan@cea.com', 'role' => 'college_staff', 'position' => 'College Main Staff', 'college_name' => 'CEA'],
+            ['name' => 'Casey Garcia', 'last_name' => 'Garcia', 'email' => 'garcia.casey@org.com', 'role' => 'org_staff', 'position' => 'Organization Representative', 'organization_name' => 'Student Organization 1'],
+            ['name' => 'Avery Flores', 'last_name' => 'Flores', 'email' => 'flores.avery@org.com', 'role' => 'org_staff', 'position' => 'Organization Representative', 'organization_name' => 'Student Organization 2'],
+            ['name' => 'Sam Torres', 'last_name' => 'Torres', 'email' => 'torres.sam@org.com', 'role' => 'org_staff', 'position' => 'Organization Representative', 'organization_name' => 'Student Organization 3'],
         ];
 
         $generatedPasswords = false;

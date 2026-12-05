@@ -64,7 +64,6 @@ class PaymentReceiptController extends Controller
 
         return $disk->response($path, basename($path), [
             'Cache-Control' => 'private, no-store, max-age=0',
-            'Content-Security-Policy' => 'sandbox',
             'Referrer-Policy' => 'no-referrer',
             'X-Content-Type-Options' => 'nosniff',
         ], $disposition);

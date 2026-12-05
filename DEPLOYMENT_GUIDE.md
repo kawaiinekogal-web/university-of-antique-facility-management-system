@@ -40,6 +40,8 @@ MAIL_FROM_ADDRESS=<verified-sender>
 
 The `FMS_LOGIN_URL` and `FMS_ACCESS_TOKEN` variables remain in `.env.example` for legacy portal-entry integrations. The current `routes/web.php` does not register `/fms-portal-entry`, and `LoginAccessMiddleware` is not registered in the current middleware configuration. The normal web workflow is `/login` with Laravel sessions and role middleware; do not treat those legacy variables as active protection for current web routes. If maintaining a separate integration, verify its route and middleware in that deployment, then use a unique secret over HTTPS. Do not publish tokens in documentation, source, launcher binaries, or screenshots.
 
+SMTP delivery is required for account verification links. New admin- and unit-created staff accounts cannot use their portal until the link is opened; users can request another link from the verification screen. Changing an account email requires verification of the new address. The `requires_email_verification` column defaults to false so existing accounts retain access; the account-creation flows set it for new staff accounts.
+
 `TRUSTED_PROXIES` must contain only the IP addresses or CIDRs of the reverse proxies that connect directly to Laravel, comma-separated. The loopback default suits a same-host proxy; replace it if the proxy runs elsewhere. Do not use `*`, because that allows clients to spoof forwarded IP and scheme headers.
 
 ## Deploy Laravel

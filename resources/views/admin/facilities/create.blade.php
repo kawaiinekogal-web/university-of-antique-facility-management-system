@@ -70,7 +70,7 @@
                 </div>
             </div>
 
-            @include('admin.facilities.partials.photo-field', ['num' => '03', 'photo' => null, 'hasUpload' => false])
+            @include('admin.facilities.partials.photo-field', ['num' => '03', 'photo' => null, 'hasUpload' => false, 'galleryImages' => []])
 
             <div class="facform-step">
                 <span class="facform-num">04</span>

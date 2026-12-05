@@ -16,7 +16,7 @@ class MaintenanceTicketController extends Controller
 {
     use HandlesTicketMessages;
 
-    private const COMPLETED_STATUSES = ['success', 'replacement', 'failed', 'completed', 'rejected'];
+    private const COMPLETED_STATUSES = ['success', 'failed', 'completed', 'rejected'];
 
     public function __construct(protected NotificationService $notifications)
     {
@@ -63,25 +63,20 @@ class MaintenanceTicketController extends Controller
 
     public function store(Request $request)
     {
-        $request->merge(['requester_last_name' => auth()->user()->last_name]);
-
         // "Others" in the facility list: the requester types the place instead of picking a facility
         $isOther = $request->input('facility_id') === 'other';
 
         $validated = $request->validate([
-            'requester_last_name' => ['required', 'string', 'max:120'],
             'facility_id' => $isOther
                 ? ['required']
                 : ['required', Rule::exists('facilities', 'id')->where('is_active', true)],
             'facility_other' => $isOther ? ['required', 'string', 'max:160'] : ['nullable'],
             'subject' => ['required', 'string', 'max:255'],
-            'issue_description' => ['required', 'string', 'max:10000'],
+            'issue_description' => ['required', 'string', 'min:100', 'max:10000'],
         ], [
-            'requester_last_name.required' => 'Update your account with a separate last name before submitting a maintenance request.',
             'facility_other.required' => 'Type the place that needs repair in Others.',
+            'issue_description.min' => 'Describe the repair or maintenance issue in at least 100 characters.',
         ]);
-        unset($validated['requester_last_name']);
-
         $validated['facility_id'] = $isOther ? null : $validated['facility_id'];
         $validated['facility_other'] = $isOther ? trim($validated['facility_other']) : null;
 
@@ -124,6 +119,31 @@ class MaintenanceTicketController extends Controller
         $ticket->load(['facility', 'requester', 'messages.user']);
 
         return view('college.maintenance-tickets.show', compact('ticket'));
+    }
+
+    public function confirmResolution(Request $request, MaintenanceTicket $ticket)
+    {
+        $this->authorizeConversation($ticket);
+        abort_unless($ticket->requester_id === auth()->id(), 403);
+
+        $request->validate(['confirmed' => ['accepted']]);
+        if ($ticket->status !== 'awaiting_confirmation') {
+            return back()->with('error', 'This repair is not waiting for your confirmation.');
+        }
+
+        $ticket->status = 'success';
+        $ticket->completed_at = now();
+        $ticket->save();
+
+        $this->notifications->notifyRepairTeam(
+            'maintenance_ticket_confirmed',
+            'Repair resolution confirmed',
+            auth()->user()->name . " confirmed that {$ticket->ticket_code} ({$ticket->subject}) is resolved.",
+            ['ticket_id' => $ticket->id, 'ticket_code' => $ticket->ticket_code]
+        );
+
+        return redirect()->route('college.maintenance-tickets.show', $ticket)
+            ->with('status', 'Repair marked complete. This ticket conversation is now closed.');
     }
 
     /** Anyone in the sender's college can open the ticket and talk with the admins about it. */

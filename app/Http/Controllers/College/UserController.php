@@ -28,7 +28,16 @@ class UserController extends Controller
 
     protected function isHead(User $user, ?int $primaryId = null): bool
     {
-        return $user->isCollegeStaff() && $user->id === ($primaryId ?? $this->primaryId());
+        return $user->isCollegeStaff()
+            && $user->is_active
+            && $user->id === ($primaryId ?? $this->primaryId());
+    }
+
+    protected function primaryId(): ?int
+    {
+        return $this->unitUsers()
+            ->whereRaw('LOWER(TRIM(position)) = ?', [mb_strtolower($this->headTitle())])
+            ->min('id');
     }
 
     protected function nameRules(): array
@@ -50,13 +59,21 @@ class UserController extends Controller
     {
         $me = auth()->user();
 
-        if ($me->college_id) {
-            return $query->where('college_id', $me->college_id);
+        if (! $me->college_id && ! $me->college_name) {
+            return $query->whereKey($me->id);
         }
 
-        return $me->college_name
-            ? $query->where('college_name', $me->college_name)
-            : $query->whereKey($me->id); // no college set: only yourself
+        return $query->where(function (Builder $unit) use ($me) {
+            if ($me->college_id) {
+                $unit->where('college_id', $me->college_id);
+            }
+            if ($me->college_name) {
+                $nameMatch = fn (Builder $nameQuery) => $nameQuery
+                    ->whereNull('college_id')
+                    ->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim($me->college_name))]);
+                $me->college_id ? $unit->orWhere($nameMatch) : $nameMatch($unit);
+            }
+        });
     }
 
     protected function unitAttributes(): array

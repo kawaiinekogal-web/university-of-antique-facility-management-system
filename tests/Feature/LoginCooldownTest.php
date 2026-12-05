@@ -12,7 +12,7 @@ use Tests\TestCase;
 
 class LoginCooldownTest extends TestCase
 {
-    public function test_five_failed_attempts_block_the_ip_for_thirty_minutes(): void
+    public function test_five_failed_attempts_block_that_account_and_ip_for_thirty_minutes(): void
     {
         Auth::shouldReceive('attempt')->times(5)->andReturn(false);
 
@@ -21,7 +21,7 @@ class LoginCooldownTest extends TestCase
             $this->assertSame(302, $response->getStatusCode());
         }
 
-        $lockoutKey = 'login-cooldown:192.0.2.10:lockout';
+        $lockoutKey = $this->lockoutKey('192.0.2.10');
         $this->assertTrue(RateLimiter::tooManyAttempts($lockoutKey, 1));
         $this->assertGreaterThan(0, RateLimiter::availableIn($lockoutKey));
         $this->assertLessThanOrEqual(1800, RateLimiter::availableIn($lockoutKey));
@@ -30,7 +30,21 @@ class LoginCooldownTest extends TestCase
         $this->assertSame(302, $response->getStatusCode());
     }
 
-    public function test_lockout_applies_to_the_failing_ip_not_other_ips(): void
+    public function test_lockout_does_not_block_another_account_behind_the_same_proxy_ip(): void
+    {
+        Auth::shouldReceive('attempt')->times(6)->andReturn(false);
+
+        foreach (range(1, 5) as $_) {
+            app(AuthController::class)->login($this->loginRequest('192.0.2.10'));
+        }
+
+        app(AuthController::class)->login($this->loginRequest('192.0.2.10', 'other@example.test'));
+
+        $this->assertTrue(RateLimiter::tooManyAttempts($this->lockoutKey('192.0.2.10'), 1));
+        $this->assertFalse(RateLimiter::tooManyAttempts($this->lockoutKey('192.0.2.10', 'other@example.test'), 1));
+    }
+
+    public function test_lockout_does_not_apply_to_the_same_account_from_a_different_ip(): void
     {
         Auth::shouldReceive('attempt')->times(6)->andReturn(false);
 
@@ -41,8 +55,8 @@ class LoginCooldownTest extends TestCase
         $response = app(AuthController::class)->login($this->loginRequest('192.0.2.11'));
 
         $this->assertSame(302, $response->getStatusCode());
-        $this->assertTrue(RateLimiter::tooManyAttempts('login-cooldown:192.0.2.10:lockout', 1));
-        $this->assertFalse(RateLimiter::tooManyAttempts('login-cooldown:192.0.2.11:lockout', 1));
+        $this->assertTrue(RateLimiter::tooManyAttempts($this->lockoutKey('192.0.2.10'), 1));
+        $this->assertFalse(RateLimiter::tooManyAttempts($this->lockoutKey('192.0.2.11'), 1));
     }
 
     public function test_an_ip_can_attempt_login_again_after_the_lockout_expires(): void
@@ -58,15 +72,15 @@ class LoginCooldownTest extends TestCase
         $response = app(AuthController::class)->login($this->loginRequest('192.0.2.10'));
 
         $this->assertSame(302, $response->getStatusCode());
-        $this->assertFalse(RateLimiter::tooManyAttempts('login-cooldown:192.0.2.10:lockout', 1));
+        $this->assertFalse(RateLimiter::tooManyAttempts($this->lockoutKey('192.0.2.10'), 1));
     }
 
-    private function loginRequest(string $ip): Request
+    private function loginRequest(string $ip, string $email = 'user@example.test'): Request
     {
         $request = Request::create(
             '/login',
             'POST',
-            ['email' => 'user@example.test', 'password' => 'incorrect'],
+            ['email' => $email, 'password' => 'incorrect'],
             [],
             [],
             ['REMOTE_ADDR' => $ip],
@@ -76,5 +90,12 @@ class LoginCooldownTest extends TestCase
         $request->headers->set('referer', '/login');
 
         return $request;
+    }
+
+    private function lockoutKey(string $ip, string $email = 'user@example.test'): string
+    {
+        $identity = mb_strtolower(trim($email)) . '|' . $ip;
+
+        return 'login-cooldown:' . hash('sha256', $identity) . ':lockout';
     }
 }

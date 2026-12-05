@@ -8,6 +8,7 @@ use App\Models\MaintenanceTicket;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use App\Services\GuestRequestEmailService;
 use App\Services\NotificationService;
 use Illuminate\Support\Facades\URL;
@@ -15,57 +16,57 @@ use Illuminate\Support\Facades\URL;
 /**
  * Public "Track a request" lookup used by the landing page.
  *
- * Public status lookup. All request types require both the code and the requester's
- * separately recorded last name; legacy records without one retain old name matching.
+ * Public status lookup. New facility tracking codes are short random codes;
+ * previous signed codes remain accepted, and unsigned sequential codes require the request email.
  */
 class TicketLookupController extends Controller
 {
     public function show(Request $request): JsonResponse
     {
-        $type = strtoupper((string) $request->query('type', 'FM'));
-        $code = strtoupper(preg_replace('/\s+/', '', (string) $request->query('code', '')));
-        $lastName = mb_strtolower(trim((string) $request->query('last_name', '')));
-
+        $type = strtoupper((string) $request->input('type', 'FM'));
+        $code = strtoupper(preg_replace('/\s+/', '', (string) $request->input('code', '')));
         $notFound = response()->json(['status' => 'notfound'], 404);
 
         if ($type === 'RM') {
-            return $this->repairTicket($code, $lastName) ?? $notFound;
+            return $this->repairTicket($code) ?? $notFound;
         }
         if ($type === 'BK') {
-            return $this->booking($code, $lastName) ?? $notFound;
+            return $this->booking($code) ?? $notFound;
         }
         if ($type !== 'FM') {
             return $notFound;
         }
 
-        if (! preg_match('/^FM-(\d{4})-(\d{1,10})$/', $code, $m)) {
-            return $notFound;
+        $query = FormSubmission::with('requester')->where('type', 'facilities_utilization');
+        $shortCode = FormSubmission::normalizeShortTicketCode($code);
+        $requiresEmailVerification = false;
+        if ($shortCode) {
+            $query->where(function ($query) use ($shortCode) {
+                $query->where('payload->tracking_code', $shortCode);
+                if (Schema::hasColumn('form_submissions', 'tracking_code')) {
+                    $query->orWhere('tracking_code', $shortCode);
+                }
+            });
+            $submission = $query->first();
+        } else {
+            $ticketCode = FormSubmission::ticketCodeParts($code);
+            if (! $ticketCode) {
+                return $notFound;
+            }
+
+            $requiresEmailVerification = ! $ticketCode['signed'];
+            $submission = $query->find($ticketCode['id']);
+            if ($submission && $submission->created_at?->format('Y') !== $ticketCode['year']) {
+                $submission = null;
+            }
         }
 
-        $submission = FormSubmission::with('requester')
-            ->where('type', 'facilities_utilization')
-            ->find((int) $m[2]);
-
-        if (! $submission || $submission->created_at?->format('Y') !== $m[1]) {
+        if (! $submission) {
             return $notFound;
         }
 
         $payload = $submission->payload ?? [];
-
-        $explicitLastNames = array_filter([
-            $payload['requester_last_name'] ?? null,
-            $submission->requester?->last_name,
-        ]);
-        $names = array_filter([
-            $payload['requester_name'] ?? null,
-            $payload['client_name'] ?? null,
-            optional($submission->requester)->name,
-        ]);
-
-        if ($lastName === '') {
-            return response()->json(['status' => 'needs_last_name']);
-        }
-        if (! $this->lastNameMatches($lastName, $explicitLastNames, $names)) {
+        if ($requiresEmailVerification && ! $this->matchesRequesterEmail($request, $submission, $payload)) {
             return $notFound;
         }
 
@@ -83,10 +84,11 @@ class TicketLookupController extends Controller
         // Same venue total as the approved application PDF; withheld when any venue's rate is set by GSU
         $quote = $approved ? $submission->rentalQuote() : null;
         $amountDue = $quote && $quote['complete'] && $quote['total'] > 0 ? round($quote['total'], 2) : null;
+        $dailySchedules = $submission->dailyScheduleSummaries();
 
         return response()->json([
             'status' => $rescheduled ? 'rescheduled' : $submission->status,
-            'code'   => $code,
+            'code'   => $submission->ticket_code,
             'status_note' => match ($submission->status) {
                 'disapproved' => $payload['disapproval_reason'] ?? null,
                 'reservation_denied' => $payload['reservation_denial_reason'] ?? null,
@@ -95,14 +97,18 @@ class TicketLookupController extends Controller
             },
             'venue'  => $rescheduled
                 ? ($rescheduled->facilities->pluck('name')->join(', ') ?: null)
-                : ($payload['facility_name'] ?? ($payload['facility_name_custom'] ?? null)),
+                : (collect($payload['facility_names'] ?? [$payload['facility_name'] ?? ($payload['facility_name_custom'] ?? null)])
+                    ->filter()
+                    ->unique()
+                    ->join(', ') ?: null),
             'date'   => $rescheduled
                 ? $rescheduled->start_time?->format('D, M j, Y')
                 : $this->dateLabel($payload['date_activity'] ?? null, $payload['date_end'] ?? null),
             'time'   => $rescheduled && $rescheduled->start_time && $rescheduled->end_time
                 ? $rescheduled->start_time->format('g:i A') . ' – ' . $rescheduled->end_time->format('g:i A')
-                : $this->timeLabel($payload['time_range'] ?? []),
-            'payment_status' => $submission->payment_status ?? 'not_required',
+                : ($dailySchedules ? 'Varies by day' : $this->timeLabel($payload['time_range'] ?? [])),
+            'daily_schedules' => $rescheduled ? [] : $dailySchedules,
+            'payment_status' => $approved ? ($submission->payment_status ?? 'not_required') : null,
             'amount_due' => $amountDue,
             'can_download_pdf' => $approved,
             'pdf_url' => $approved
@@ -112,10 +118,30 @@ class TicketLookupController extends Controller
             'payment_upload_url' => $canUploadPayment
                 ? URL::temporarySignedRoute('ticket.payment.upload', now()->addMinutes(15), ['submission' => $submission->id], false)
                 : null,
-            'payment_receipt_url' => $isGuestRequest && $submission->payment_attachment
+            'payment_receipt_url' => $approved && $submission->payment_attachment
                 ? $this->paymentReceiptUrl($submission)
                 : null,
         ]);
+    }
+
+    private function matchesRequesterEmail(Request $request, FormSubmission $submission, array $payload): bool
+    {
+        $providedEmail = $request->input('email');
+        $storedEmail = $payload['requester_email'] ?? $payload['email'] ?? null;
+        if ($storedEmail === null && $submission->requester_type !== 'guest') {
+            $storedEmail = $submission->requester?->email;
+        }
+        if (! is_string($providedEmail) || ! is_string($storedEmail)) {
+            return false;
+        }
+
+        $providedEmail = mb_strtolower(trim($providedEmail));
+        $storedEmail = mb_strtolower(trim($storedEmail));
+
+        return $providedEmail !== ''
+            && $storedEmail !== ''
+            && filter_var($providedEmail, FILTER_VALIDATE_EMAIL) !== false
+            && hash_equals($storedEmail, $providedEmail);
     }
 
     public function uploadPayment(
@@ -184,8 +210,7 @@ class TicketLookupController extends Controller
         );
     }
 
-    /** Return maintenance status only after matching the requester's last name. */
-    private function repairTicket(string $code, string $lastName): ?JsonResponse
+    private function repairTicket(string $code): ?JsonResponse
     {
         if (! preg_match('/^RM-[A-Z0-9-]{3,40}$/', $code)) {
             return null;
@@ -196,17 +221,6 @@ class TicketLookupController extends Controller
         if (! $ticket) {
             return null;
         }
-        if ($lastName === '') {
-            return response()->json(['status' => 'needs_last_name']);
-        }
-        if (! $this->lastNameMatches(
-            $lastName,
-            array_filter([$ticket->requester?->last_name]),
-            array_filter([$ticket->requester?->name])
-        )) {
-            return null;
-        }
-
         return response()->json([
             'status'  => $ticket->status,
             'code'    => $ticket->ticket_code,
@@ -216,7 +230,7 @@ class TicketLookupController extends Controller
         ]);
     }
 
-    private function booking(string $code, string $lastName): ?JsonResponse
+    private function booking(string $code): ?JsonResponse
     {
         if (! preg_match('/^BKG-[A-Z0-9-]{10,40}$/', $code)) {
             return null;
@@ -227,23 +241,6 @@ class TicketLookupController extends Controller
             ->first();
 
         if (! $booking) {
-            return null;
-        }
-
-        $submissionId = $booking->additional_details['form_submission_id'] ?? null;
-        $submission = $submissionId ? FormSubmission::find($submissionId) : null;
-
-        if ($lastName === '') {
-            return response()->json(['status' => 'needs_last_name']);
-        }
-        if (! $this->lastNameMatches(
-            $lastName,
-            array_filter([
-                $booking->requester?->last_name,
-                $submission?->payload['requester_last_name'] ?? null,
-            ]),
-            array_filter([$booking->requester?->name])
-        )) {
             return null;
         }
 
@@ -264,38 +261,6 @@ class TicketLookupController extends Controller
                 ? $booking->start_time->format('g:i A') . ' – ' . $booking->end_time->format('g:i A')
                 : null,
         ]);
-    }
-
-    private function lastNameMatches(string $input, array $explicitLastNames, array $legacyNames): bool
-    {
-        $norm = fn ($s) => trim(preg_replace('/\s+/u', ' ', mb_strtolower(str_replace([',', '.'], ' ', (string) $s))));
-        $typed = $norm($input);
-        if ($typed === '') {
-            return false;
-        }
-
-        if ($explicitLastNames !== []) {
-            foreach ($explicitLastNames as $lastName) {
-                if ($typed === $norm($lastName)) {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        $dropSuffix = fn ($s) => preg_replace('/\s+(jr|sr|ii|iii|iv|v)$/u', '', $s);
-        $typedBare = $dropSuffix($typed);
-
-        foreach ($legacyNames as $name) {
-            $full = $norm($name);
-            if (str_ends_with(' ' . $full, ' ' . $typed)
-                || str_ends_with(' ' . $dropSuffix($full), ' ' . $typedBare)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function dateLabel(?string $start, ?string $end): ?string

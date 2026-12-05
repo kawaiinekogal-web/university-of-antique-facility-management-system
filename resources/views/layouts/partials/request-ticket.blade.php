@@ -4,10 +4,15 @@
      $showUrl    : optional link to the request's detail page --}}
 @php
     $p        = $submission->payload ?? [];
+    $dailySchedules = $submission->dailyScheduleSummaries();
     $autoOpen = $autoOpen ?? false;
     $showUrl  = $showUrl ?? null;
-    // Ticket code: FM-<year submitted>-<request no.>, the format the landing page tracker takes
     $ticketNo = $submission->ticket_code;
+    $downloadUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+        'request-ticket.download',
+        now()->addMinutes(30),
+        ['submission' => $submission->id]
+    );
 
     $statusMeta = [
         'pending'         => ['Pending review',         'is-warn', 'GSU will review your request. You\'ll get a notification when it\'s approved.'],
@@ -25,14 +30,14 @@
     if ($start && $end && $end->gt($start)) {
         $days      = $start->diffInDays($end) + 1;
         $dateLabel = $start->format('D, M j') . ' → ' . $end->format('D, M j, Y');
-        $dateSub   = $days . ' days · same time each day';
+        $dateSub   = $days . ' days · ' . ($dailySchedules ? 'schedule varies by day' : 'same time each day');
     } else {
         $dateLabel = $start ? $start->format('l, F j, Y') : '—';
         $dateSub   = null;
     }
     $clock = function ($t) { try { return $t ? \Carbon\Carbon::createFromFormat('H:i', substr($t, 0, 5))->format('g:i A') : ''; } catch (\Throwable $e) { return $t; } };
     $tr        = $p['time_range'] ?? [];
-    $timeLabel = trim($clock($tr['start'] ?? '') . ' – ' . $clock($tr['end'] ?? ''), ' –') ?: '—';
+    $timeLabel = $dailySchedules ? 'Varies by day' : (trim($clock($tr['start'] ?? '') . ' – ' . $clock($tr['end'] ?? ''), ' –') ?: '—');
 
     $venue = collect($p['facility_names'] ?? [$p['facility_name'] ?? null, $p['facility_name_custom'] ?? null])
         ->filter()
@@ -41,7 +46,7 @@
         ->join(', ') ?: '—';
 
     $equipLabels = ['monobloc_chair' => 'Monobloc chair', 'table' => 'Table', 'electric_fan' => 'Electric fan', 'rostrum' => 'Rostrum', 'flag' => 'Flag & school color', 'sound' => 'Sound', 'led' => 'LED wall'];
-    $equipment = collect($p['equipment'] ?? [])->filter(fn ($q) => (int) $q > 0)
+    $equipment = $dailySchedules ? collect() : collect($p['equipment'] ?? [])->filter(fn ($q) => (int) $q > 0)
         ->map(fn ($q, $k) => (int) $q . ' × ' . ($equipLabels[$k] ?? ucfirst(str_replace('_', ' ', $k))))->values();
 
     $requester = trim(($p['requester_name'] ?? '') . (!empty($p['requester_unit']) ? ' · ' . $p['requester_unit'] : '')) ?: '—';
@@ -89,8 +94,22 @@
             <div class="rq-row rq-row--wide"><dt>Venue</dt><dd class="rq-venue">{{ $venue }}</dd></div>
             <div class="rq-row"><dt>Date</dt><dd>{{ $dateLabel }}@if ($dateSub)<small>{{ $dateSub }}</small>@endif</dd></div>
             <div class="rq-row"><dt>Time</dt><dd>{{ $timeLabel }}</dd></div>
+            @if ($dailySchedules)
+                <div class="rq-row rq-row--wide">
+                    <dt>Schedule by day</dt>
+                    <dd>
+                        <ul class="rq-daily-list">
+                            @foreach ($dailySchedules as $schedule)
+                                <li><strong>{{ $schedule['date'] }}</strong> · {{ $schedule['time'] }} · {{ implode(', ', $schedule['venues']) ?: 'No venue' }}@if ($schedule['equipment']) · {{ implode(', ', $schedule['equipment']) }}@endif</li>
+                            @endforeach
+                        </ul>
+                    </dd>
+                </div>
+            @endif
             <div class="rq-row rq-row--wide"><dt>Purpose</dt><dd>{{ $p['purpose'] ?? '—' }}</dd></div>
-            <div class="rq-row rq-row--wide"><dt>Equipment</dt><dd>{{ $equipment->isNotEmpty() ? $equipment->join(', ') : 'None requested' }}@if (!empty($p['equipment_other']))<small>Other: {{ $p['equipment_other'] }}</small>@endif</dd></div>
+            @unless ($dailySchedules)
+                <div class="rq-row rq-row--wide"><dt>Equipment</dt><dd>{{ $equipment->isNotEmpty() ? $equipment->join(', ') : 'None requested' }}@if (!empty($p['equipment_other']))<small>Other: {{ $p['equipment_other'] }}</small>@endif</dd></div>
+            @endunless
             <div class="rq-row"><dt>Noted by</dt><dd>{{ ($p['noted_signatory_name'] ?? '') ? $p['noted_signatory_name'] . (!empty($p['noted_signatory_position']) ? ' · ' . $p['noted_signatory_position'] : '') : '—' }}</dd></div>
             <div class="rq-row"><dt>Requested by</dt><dd>{{ $requester }}</dd></div>
         </dl>
@@ -104,10 +123,10 @@
     </article>
 
     <div class="rq-actions">
-        <button type="button" class="pk-btn-outline" data-download>
+        <a href="{{ $downloadUrl }}" class="pk-btn-outline" download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
             Download ticket
-        </button>
+        </a>
         @if ($showUrl)
             <a href="{{ $showUrl }}" class="pk-btn-outline">View request</a>
         @endif
@@ -122,16 +141,6 @@
     const open = () => { if (!dialog.open) dialog.showModal(); };
     document.querySelectorAll('[data-ticket-open]').forEach(btn => btn.addEventListener('click', open));
     dialog.addEventListener('click', e => { if (e.target === dialog || e.target.closest('[data-close]')) dialog.close(); });
-    dialog.querySelector('[data-download]').addEventListener('click', () => {
-        const ticket = dialog.querySelector('.rq-ticket').outerHTML;
-        const html = '<!doctype html><html><head><meta charset="utf-8"><title>UA facility request ticket</title><style>body{font-family:Arial,sans-serif;background:#f1f5f9;padding:24px;color:#0f172a}.rq-ticket{max-width:720px;margin:auto;background:#fff;border:1px solid #cbd5e1;padding:24px}.rq-ticket img{max-width:48px}</style></head><body>' + ticket + '</body></html>';
-        const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = '{{ $ticketNo }}.html';
-        link.click();
-        URL.revokeObjectURL(url);
-    });
     if (dialog.hasAttribute('data-autoopen')) open();
 })();
 </script>

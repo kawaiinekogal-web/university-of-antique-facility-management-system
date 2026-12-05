@@ -8,9 +8,10 @@
         'ongoing', 'in_progress' => 'is-info',
         'success', 'completed' => 'is-good',
         'replacement', 'failed', 'rejected' => 'is-bad',
+        'awaiting_confirmation' => 'is-warn',
         default => 'is-neutral',
     };
-    $closedStatuses = ['success', 'replacement', 'failed', 'completed', 'rejected'];
+    $closedStatuses = ['success', 'failed', 'completed', 'rejected'];
 @endphp
 
 <div class="pk-page">
@@ -60,7 +61,7 @@
                     <div class="ctk-body">
                         <div class="ctk-top">
                             <p class="ctk-subject">{{ $ticket->subject }}</p>
-                            <span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst($ticket->status) }}</span>
+                            <span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst(str_replace('_', ' ', $ticket->status)) }}</span>
                         </div>
                         <p class="ctk-meta">
                             <span class="{{ ($ticket->facility || $ticket->facility_other) ? '' : 'is-removed' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14"/></svg>{{ $ticket->facility?->name ?? $ticket->facility_other ?? 'Facility removed' }}</span>

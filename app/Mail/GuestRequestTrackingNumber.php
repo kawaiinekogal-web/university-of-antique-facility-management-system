@@ -14,8 +14,7 @@ class GuestRequestTrackingNumber extends Mailable
 
     public function __construct(
         public string $requesterName,
-        public string $trackingCode,
-        public string $lastName
+        public string $trackingCode
     ) {}
 
     public function envelope(): Envelope

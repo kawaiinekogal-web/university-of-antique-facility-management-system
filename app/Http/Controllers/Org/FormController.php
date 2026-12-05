@@ -27,8 +27,9 @@ class FormController extends Controller
     {
         $user = Auth::user();
 
-        // Org can request any active facility (including college-owned AVRs).
+        // Org can request any active rental venue (including college-owned AVRs).
         $coreFacilities = Facility::where('is_active', true)
+            ->forRentalRequests()
             ->orderBy('name')
             ->get();
 
@@ -49,20 +50,21 @@ class FormController extends Controller
     {
         $user = Auth::user();
 
-        // "Noted by" is required: a college Dean or Program Head (type their name), or someone else (type position + name)
+        // "Noted by" is required unless the requester marks it not applicable.
         $request->validate([
-            'noted_signatory_id'       => ['required', 'in:dean,program_head,custom'],
-            'noted_signatory_name'     => ['required', 'string', 'max:255'],
+            'noted_signatory_id'       => ['required', 'in:dean,program_head,custom,na'],
+            'noted_signatory_name'     => ['required_unless:noted_signatory_id,na', 'nullable', 'string', 'max:255'],
             'noted_signatory_position' => ['nullable', 'required_if:noted_signatory_id,custom', 'string', 'max:120'],
         ], [
             'noted_signatory_id.required'          => 'Choose who will note your request: the Dean, a Program Head, or someone else.',
-            'noted_signatory_id.in'                => 'Choose who will note your request: the Dean, a Program Head, or someone else.',
+            'noted_signatory_id.in'                => 'Choose who will note your request: the Dean, a Program Head, someone else, or mark it not applicable.',
             'noted_signatory_name.required'        => 'Type the name of the person who will note your request.',
             'noted_signatory_position.required_if' => 'Type the position of the person who will note your request.',
         ]);
 
-        $notedName = trim((string) $request->input('noted_signatory_name'));
-        $notedPosition = match ($request->input('noted_signatory_id')) {
+        $notedNa = $request->input('noted_signatory_id') === 'na';
+        $notedName = $notedNa ? $user->name : trim((string) $request->input('noted_signatory_name'));
+        $notedPosition = $notedNa ? 'N/A' : match ($request->input('noted_signatory_id')) {
             'dean'         => 'Dean',
             'program_head' => 'Program Head',
             default        => trim((string) $request->input('noted_signatory_position')),
@@ -76,6 +78,7 @@ class FormController extends Controller
 
         if ($submission) {
             $payload = $submission->payload ?? [];
+            $payload['noted_signatory_id']       = $request->input('noted_signatory_id');
             $payload['noted_signatory_name']     = $notedName;
             $payload['noted_signatory_position'] = $notedPosition;
             $payload['noted_datetime']           = $notedDatetime;

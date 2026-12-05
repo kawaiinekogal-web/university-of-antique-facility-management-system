@@ -123,6 +123,9 @@
                                     <span class="u-minw-0">
                                         <span class="pk-strong">{{ $user->name }}</span>
                                         <span class="usr-email">{{ $user->email }}</span>
+                                        @if ($user->requires_email_verification && ! $user->hasVerifiedEmail())
+                                            <span class="usr-status">Email verification pending</span>
+                                        @endif
                                         @if ($user->contact_number)<span class="usr-email">{{ $user->contact_number }}</span>@endif
                                         @unless ($user->is_active)<span class="usr-status">Deactivated</span>@endunless
                                         @if ($user->email === 'walk-in-guest@ua-fms.local')

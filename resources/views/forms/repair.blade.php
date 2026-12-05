@@ -458,7 +458,7 @@
 
     <!-- Description -->
     <div class="desc-label-row">Please enter details of work required and/or description of the problem:</div>
-    <textarea class="desc-textarea" name="problem_description" required placeholder="Describe the work required or problem here...">{{ old('problem_description') }}</textarea>
+    <textarea class="desc-textarea" name="problem_description" required minlength="100" maxlength="1000" placeholder="Describe the work required or problem in at least 100 characters...">{{ old('problem_description') }}</textarea>
     @error('problem_description') <div class="error">{{ $message }}</div> @enderror
 
     <!-- Approval / Disapproval (for office use) -->

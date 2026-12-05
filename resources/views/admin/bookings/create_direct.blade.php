@@ -34,7 +34,7 @@
 
 
     <div class="pk-form-layout">
-        <form action="{{ route('admin.bookings.store-direct') }}" method="POST" class="pk-form-card" id="direct-form">
+        <form action="{{ route('admin.bookings.store-direct') }}" method="POST" class="pk-form-card" id="direct-form" data-form-wizard>
             @include('partials.form-errors', ['form' => 'direct-form'])
             @csrf
 
@@ -116,8 +116,8 @@
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>
                                 <span>Purpose <span class="pk-req">*</span></span>
                             </label>
-                            <textarea name="purpose" id="purpose" rows="3" class="pk-input" required aria-describedby="purpose_help">{{ old('purpose') }}</textarea>
-                            <p class="pk-help" id="purpose_help">What the event is, in a sentence or two.</p>
+                            <textarea name="purpose" id="purpose" rows="3" class="pk-input" required minlength="100" maxlength="500" aria-describedby="purpose_help">{{ old('purpose') }}</textarea>
+                            <p class="pk-help" id="purpose_help">Describe the event in at least 100 characters.</p>
                         </div>
 
                         @include('partials.number-of-persons')

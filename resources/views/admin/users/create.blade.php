@@ -75,7 +75,7 @@
                 <span class="ucf-num">01</span>
                 <div>
                     <h2>Profile</h2>
-                    <p class="ucf-intro">Enter the person's full name and the last name they will use to check request status.</p>
+                    <p class="ucf-intro">Enter the person's name and contact details for the account.</p>
                     <div class="ucf-fields">
                         <div class="pk-field">
                             <label for="name" class="pk-label">Name <span class="pk-req">*</span></label>
@@ -83,7 +83,7 @@
                             @error('name')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                         <div class="pk-field">
-                            <label for="last_name" class="pk-label">Last name for tracking <span class="pk-req">*</span></label>
+                            <label for="last_name" class="pk-label">Last name <span class="pk-req">*</span></label>
                             <input type="text" name="last_name" id="last_name" required maxlength="120" pattern="\p{L}+([ '’\-]\p{L}+)*" title="Use letters, spaces, hyphens, or apostrophes only." class="pk-input" value="{{ old('last_name', $editUser?->last_name) }}" autocomplete="family-name">
                             @error('last_name')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
@@ -99,9 +99,10 @@
             <div class="ucf-step">
                 <span class="ucf-num">02</span>
                 <div>
-                    <h2>Password</h2>
-                    <p class="ucf-intro">Use 8–94 characters with uppercase and lowercase letters and at least one special character.{{ $editing ? ' Leave blank to keep the current password.' : '' }}</p>
-                    <div class="ucf-fields">
+                    <h2>{{ $editing ? 'Password' : 'Secure account setup' }}</h2>
+                    <p class="ucf-intro">{{ $editing ? 'Use 8–94 characters with uppercase and lowercase letters and at least one special character. Leave blank to keep the current password.' : 'The user will receive a private email link to verify their email and set a password only they know.' }}</p>
+                    <div class="ucf-fields ucf-password-fields">
+                        @if ($editing)
                         <div class="pk-field">
                             <label for="password" class="pk-label">{{ $editing ? 'New password' : 'Password' }} @unless ($editing)<span class="pk-req">*</span>@endunless</label>
                             <div class="ucf-pass">
@@ -112,6 +113,7 @@
                                 </button>
                             </div>
                         </div>
+                        @endif
                         <div class="pk-field">
                             <label for="password_confirmation" class="pk-label">Confirm {{ $editing ? 'new password' : 'Password' }} @unless ($editing)<span class="pk-req">*</span>@endunless</label>
                             <div class="ucf-pass">
@@ -174,13 +176,38 @@
                     </div>
 
                     <div id="college-field" class="pk-field ucf-unit hidden">
-                        <label for="college_name" class="pk-label">College Name</label>
-                        <input type="text" name="college_name" id="college_name" class="pk-input" value="{{ old('college_name', $editUser?->college_name) }}">
+                        <label for="college_id" class="pk-label">College <span class="pk-req">*</span></label>
+                        <select name="college_id" id="college_id" class="pk-input" required>
+                            <option value="">Choose a college</option>
+                            @php $selectedCollegeId = old('college_id', $editUser?->college_id ?: $colleges->firstWhere('name', $editUser?->college_name)?->id); @endphp
+                            @foreach ($colleges as $college)
+                                <option value="{{ $college->id }}" @selected((string) $selectedCollegeId === (string) $college->id) @disabled(!$college->is_active)>{{ $college->name }}{{ $college->is_active ? '' : ' (disabled — choose an active college to move this account)' }}</option>
+                            @endforeach
+                        </select>
+                        <input type="hidden" name="college_name" id="college_name" value="{{ old('college_name', $editUser?->college_name) }}">
+                        <label for="college_id_display" class="pk-label">College ID</label>
+                        <input type="text" id="college_id_display" readonly class="pk-input" value="{{ old('college_id', $editUser?->college_id) }}">
+                        <label for="college_name_display" class="pk-label">College name</label>
+                        <input type="text" id="college_name_display" readonly class="pk-input" value="{{ old('college_name', $editUser?->college_name) }}" placeholder="Select a college">
+                        <p class="pk-help">The college page manages the approved college list used here for College Staff accounts.</p>
+                        <a class="ul-text-link" href="{{ route('admin.colleges.index') }}">Manage colleges</a>
+                        @error('college_id')<p class="pk-error">{{ $message }}</p>@enderror
+
+                        <label for="college_position" class="pk-label">Department / Position</label>
+                        <input type="text" name="position" id="college_position" maxlength="120" class="pk-input"
+                               value="{{ old('position', $editUser?->role === 'college_staff' ? $editUser?->position : '') }}" placeholder="e.g., Dean, Department Head, or College Admin">
+                        <p class="pk-help">Set the position to “College Admin” to assign the single account that can manage staff for this college. Only GSU admins can assign or change this designation.</p>
+                        @error('position')<p class="pk-error">{{ $message }}</p>@enderror
                     </div>
 
                     <div id="org-field" class="pk-field ucf-unit hidden">
                         <label for="organization_name" class="pk-label">Organization Name</label>
                         <input type="text" name="organization_name" id="organization_name" class="pk-input" value="{{ old('organization_name', $editUser?->organization_name) }}">
+
+                        <label for="org_position" class="pk-label">Position</label>
+                        <input type="text" name="position" id="org_position" maxlength="120" class="pk-input"
+                               value="{{ old('position', $editUser?->role === 'org_staff' ? $editUser?->position : '') }}" placeholder="e.g., Governor, President, Secretary">
+                        @error('position')<p class="pk-error">{{ $message }}</p>@enderror
                     </div>
 
                     <div id="guest-field" class="pk-field ucf-unit hidden">
@@ -229,13 +256,28 @@
     const orgField = document.getElementById('org-field');
     const guestField = document.getElementById('guest-field');
     const adminField = document.getElementById('admin-field');
+    const collegeSelect = document.getElementById('college_id');
+    const collegeIdDisplay = document.getElementById('college_id_display');
+    const collegeNameDisplay = document.getElementById('college_name_display');
+    const collegeNameHidden = document.getElementById('college_name');
+    function syncCollegeFields() {
+        if (!collegeSelect) return;
+        const selected = collegeSelect.selectedOptions[0];
+        const id = collegeSelect.value || '';
+        const name = id && selected ? selected.textContent.replace(/ \(disabled.*$/, '').trim() : '';
+        collegeIdDisplay.value = id;
+        collegeNameDisplay.value = name;
+        collegeNameHidden.value = name;
+    }
+    collegeSelect?.addEventListener('change', syncCollegeFields);
+    syncCollegeFields();
 
     // Same show/hide rules as before, driven by the role cards instead of a select.
     // Hidden unit inputs are disabled so they aren't submitted (two of them share the name organization_name).
     function syncRoleFields(value) {
         syncVisibility(value);
         adminField.classList.toggle('hidden', value !== 'admin');
-        [collegeField, orgField, guestField, adminField].forEach(f => f.querySelectorAll('input').forEach(i => { i.disabled = f.classList.contains('hidden'); }));
+        [collegeField, orgField, guestField, adminField].forEach(f => f.querySelectorAll('input, select').forEach(i => { i.disabled = f.classList.contains('hidden'); }));
     }
 
     // Admin position chips fill the field; the matching chip stays highlighted
@@ -291,15 +333,18 @@
         const accessLabels = { facility_staff: 'Facilities', maintenance_staff: 'Repair & Maintenance' };
         $('id-role').textContent = accessLabels[access] || roleLabels[role] || 'No role yet';
         $('id-role').classList.toggle('is-empty', !role);
-        const unit = role === 'college_staff' ? $('college_name').value
+        const unit = role === 'college_staff' ? $('college_id').selectedOptions[0]?.textContent || ''
             : role === 'org_staff' ? $('organization_name').value
             : role === 'guest' ? $('organization_name_guest').value
             : role === 'admin' ? $('admin_position').value : '';
         $('id-unit').textContent = unit.trim();
 
-        const p = $('password').value, c = $('password_confirmation').value, m = $('pass-match');
-        m.textContent = c ? (p === c ? 'Passwords match' : 'Passwords do not match') : '';
-        m.className = 'ucf-match' + (c ? (p === c ? ' is-ok' : ' is-bad') : '');
+        const password = $('password'), confirmation = $('password_confirmation'), match = $('pass-match');
+        if (password && confirmation && match) {
+            const p = password.value, c = confirmation.value;
+            match.textContent = c ? (p === c ? 'Passwords match' : 'Passwords do not match') : '';
+            match.className = 'ucf-match' + (c ? (p === c ? ' is-ok' : ' is-bad') : '');
+        }
     }
     form.addEventListener('input', render);
     form.addEventListener('change', render);

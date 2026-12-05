@@ -26,13 +26,37 @@ trait SubmitsFacilitiesForm
         $user = Auth::user();
         $validated = $request->validated();
 
-        $facilityIds = array_map('intval', $validated['facility_ids']);
+        $dailySchedules = array_map(function (array $schedule): array {
+            $facilityIds = array_map('intval', $schedule['facility_ids']);
+            $facilitiesById = Facility::whereIn('id', $facilityIds)->get()->keyBy('id');
+            $facilities = collect($facilityIds)
+                ->map(fn (int $facilityId) => $facilitiesById->get($facilityId))
+                ->filter()
+                ->values();
+
+            return [
+                'date' => $schedule['date'],
+                'time_range' => [
+                    'start' => $schedule['start_time'],
+                    'end' => $schedule['end_time'],
+                ],
+                'facility_ids' => $facilityIds,
+                'facility_names' => $facilities->pluck('name')->all(),
+                'equipment' => $this->equipmentData($schedule),
+                'equipment_others' => FormSubmission::otherEquipmentFrom($schedule),
+            ];
+        }, $validated['daily_schedules'] ?? []);
+
+        $facilityIds = $dailySchedules
+            ? array_values(array_unique(array_merge(...array_column($dailySchedules, 'facility_ids'))))
+            : array_map('intval', $validated['facility_ids']);
         $facilitiesById = Facility::whereIn('id', $facilityIds)->get()->keyBy('id');
         $facilities = collect($facilityIds)
             ->map(fn (int $facilityId) => $facilitiesById->get($facilityId))
             ->filter()
             ->values();
         $facilityNames = $facilities->pluck('name')->all();
+        $firstSchedule = $dailySchedules[0] ?? null;
 
         // Handle payment attachment upload
         $paymentAttachmentPath = null;
@@ -49,14 +73,14 @@ trait SubmitsFacilitiesForm
             'control_no'      => null,
             'date_request'    => now()->toDateString(),
             'requester_name'  => $user->name,
-            'requester_last_name' => $validated['last_name'],
+            'requester_email' => $user->email,
             'requester_unit'  => $this->requesterUnit(),
             'date_activity'   => $validated['date_activity'],
             // Last day of a multi-day event; null for single-day requests
             'date_end'        => (!empty($validated['date_end']) && $validated['date_end'] !== $validated['date_activity']) ? $validated['date_end'] : null,
             'time_range'      => [
-                'start' => $validated['start_time'],
-                'end'   => $validated['end_time'],
+                'start' => $firstSchedule['time_range']['start'] ?? ($validated['start_time'] ?? null),
+                'end'   => $firstSchedule['time_range']['end'] ?? ($validated['end_time'] ?? null),
             ],
             'facility_id'     => $facilityIds[0],
             'facility_ids'    => $facilityIds,
@@ -77,17 +101,10 @@ trait SubmitsFacilitiesForm
                 $validated['province'] ?? null,
                 $validated['country'] ?? null,
             ])->filter()->implode(', '),
-            'equipment'       => [
-                'monobloc_chair' => (int) $request->input('qty_monobloc', 0),
-                'table'          => (int) $request->input('qty_table', 0),
-                'electric_fan'   => (int) $request->input('qty_fan', 0),
-                'rostrum'        => (int) $request->input('qty_rostrum', 0),
-                'flag'           => (int) $request->input('qty_flag', 0),
-                'sound'          => (int) $request->input('qty_sound', 0),
-                'led'            => (int) $request->input('qty_led', 0),
-            ],
+            'equipment'       => $firstSchedule['equipment'] ?? $this->equipmentData($validated),
             // "Other equipment" rows (Add item); read by bookings, PDFs, tickets and the records ledger
-            'equipment_others' => $this->otherEquipmentRows($validated),
+            'equipment_others' => $firstSchedule['equipment_others'] ?? $this->otherEquipmentRows($validated),
+            ...($dailySchedules ? ['daily_schedules' => $dailySchedules] : []),
         ];
 
         if ($attachmentPaths) {
@@ -130,6 +147,19 @@ trait SubmitsFacilitiesForm
         $legacy = trim((string) ($validated['equipment_other'] ?? ''));
 
         return $legacy === '' ? $rows : [...$rows, ['name' => $legacy, 'qty' => 1]];
+    }
+
+    private function equipmentData(array $input): array
+    {
+        return [
+            'monobloc_chair' => (int) ($input['qty_monobloc'] ?? 0),
+            'table' => (int) ($input['qty_table'] ?? 0),
+            'electric_fan' => (int) ($input['qty_fan'] ?? 0),
+            'rostrum' => (int) ($input['qty_rostrum'] ?? 0),
+            'flag' => (int) ($input['qty_flag'] ?? 0),
+            'sound' => (int) ($input['qty_sound'] ?? 0),
+            'led' => (int) ($input['qty_led'] ?? 0),
+        ];
     }
 
     protected function handleIndexFacilities()

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="light">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,6 +9,12 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@8..144,100..1000&family=Inter:wght@400;500;600;700&family=Merriweather:wght@700;900&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@8..144,100..1000&family=Inter:wght@400;500;600;700&family=Merriweather:wght@700;900&display=swap"></noscript>
     <script>
+        try {
+            const savedTheme = localStorage.getItem('ua-theme');
+            if (savedTheme === 'dark' || savedTheme === 'light') {
+                document.documentElement.dataset.theme = savedTheme;
+            }
+        } catch (error) {}
         window.loadReservationCalendarMonth = (url, month) => {
             if (window.ReservationCalendar) {
                 return window.ReservationCalendar.loadMonth(url, month);
@@ -45,6 +51,19 @@
             @yield('content')
         </div>
     </main>
+
+    @unless ($isPortalPage)
+        <div class="public-theme-switcher theme-switcher" role="group" aria-label="Color theme">
+            <button type="button" data-theme-choice="light" aria-pressed="true" aria-label="Light mode">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
+                <span>Light</span>
+            </button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark mode">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 15.2A9 9 0 118.8 3 7 7 0 0021 15.2z"/></svg>
+                <span>Dark</span>
+            </button>
+        </div>
+    @endunless
 
     @include('layouts.partials.confirmation-dialog')
 
@@ -94,5 +113,17 @@
     </footer>
     @endif
 </div>
+<script>
+(function () {
+    const buttons = document.querySelectorAll('[data-theme-choice]');
+    const applyTheme = (theme) => {
+        document.documentElement.dataset.theme = theme;
+        try { localStorage.setItem('ua-theme', theme); } catch (error) {}
+        buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.themeChoice === theme)));
+    };
+    buttons.forEach((button) => button.addEventListener('click', () => applyTheme(button.dataset.themeChoice)));
+    applyTheme(document.documentElement.dataset.theme || 'light');
+})();
+</script>
 </body>
 </html>

@@ -26,6 +26,20 @@
             </div>
         </div>
         @error('image')<p class="pk-error u-mt-8">{{ $message }}</p>@enderror
+        <div class="pk-field u-mt-14">
+            <label for="gallery_images" class="pk-label">Additional gallery photos (up to 4)</label>
+            <input type="file" name="gallery_images[]" id="gallery_images" class="pk-input" accept="image/jpeg,image/png,image/webp" multiple>
+            <p class="pk-help">Choose up to four additional JPG, PNG or WebP photos. Together with the main photo, the public gallery can show up to five. Uploading new photos replaces the current gallery.</p>
+            @error('gallery_images')<p class="pk-error">{{ $message }}</p>@enderror
+            @foreach ($errors->get('gallery_images.*') as $message)<p class="pk-error">{{ $message }}</p>@endforeach
+            @if (!empty($galleryImages))
+                <div class="facform-gallery-preview">
+                    @foreach ($galleryImages as $galleryImage)
+                        <img src="{{ asset('storage/' . $galleryImage) }}" alt="Current gallery photo" loading="lazy">
+                    @endforeach
+                </div>
+            @endif
+        </div>
     </div>
 </div>
 

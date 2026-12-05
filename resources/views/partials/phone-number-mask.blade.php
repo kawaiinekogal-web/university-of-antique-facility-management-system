@@ -5,9 +5,11 @@
 
     function formatNumber(value) {
         const digits = value.replace(/\D/g, '').slice(0, 11);
-        if (digits.length <= 4) return digits;
-        if (digits.length <= 7) return digits.slice(0, 4) + '-' + digits.slice(4);
-        return digits.slice(0, 4) + '-' + digits.slice(4, 7) + '-' + digits.slice(7);
+        if (!digits) return '09';
+        const normalized = digits.startsWith('09') ? digits : '09' + digits.replace(/^0*/, '').slice(0, 9);
+        if (normalized.length <= 4) return normalized;
+        if (normalized.length <= 7) return normalized.slice(0, 4) + '-' + normalized.slice(4);
+        return normalized.slice(0, 4) + '-' + normalized.slice(4, 7) + '-' + normalized.slice(7);
     }
 
     input.addEventListener('input', function () {

@@ -4,16 +4,19 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail as MustVerifyEmailContract;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Auth\MustVerifyEmail as MustVerifyEmailTrait;
 
-class User extends Authenticatable
+class User extends Authenticatable implements MustVerifyEmailContract
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasFactory, Notifiable;
+    use HasFactory, Notifiable, MustVerifyEmailTrait;
 
     protected $attributes = [
         'is_active' => true,
+        'requires_email_verification' => false,
     ];
 
     /**
@@ -53,9 +56,15 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'requires_email_verification' => 'boolean',
             'password' => 'hashed',
             'is_active' => 'boolean',
         ];
+    }
+
+    public function hasVerifiedEmail(): bool
+    {
+        return ! $this->requires_email_verification || $this->email_verified_at !== null;
     }
 
     public function isAdmin(): bool
@@ -105,9 +114,18 @@ class User extends Authenticatable
         }
 
         return static::where('role', 'college_staff')
-            ->where(fn ($q) => $this->college_id
-                ? $q->where('college_id', $this->college_id)
-                : $q->where('college_name', $this->college_name))
+            ->where(function ($query) {
+                if ($this->college_id) {
+                    $query->where('college_id', $this->college_id);
+                    if ($this->college_name) {
+                        $query->orWhere(fn ($nameQuery) => $nameQuery
+                            ->whereNull('college_id')
+                            ->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim($this->college_name))]));
+                    }
+                } else {
+                    $query->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim($this->college_name))]);
+                }
+            })
             ->pluck('id')
             ->push($this->id)
             ->unique()

@@ -3,9 +3,6 @@
 @section('admin-content')
 @php
   $now        = \Carbon\Carbon::now();
-  $hour       = (int) $now->format('G');
-  $greeting   = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good evening');
-  $adminName  = optional(auth()->user())->name ?? 'Admin';
   $openTickets = ($maintenanceStats['pending'] ?? 0) + ($maintenanceStats['notified'] ?? 0) + ($maintenanceStats['ongoing'] ?? 0);
   $repairOnly  = $showRepair && ! $showFacilities;
   $monthLabels = collect(range(1, 12))->map(fn ($m) => \Carbon\Carbon::create(null, $m, 1)->format('M'))->all();
@@ -19,12 +16,12 @@
 
 <div class="dash">
 
-  {{-- Welcome banner --}}
+  {{-- Dashboard shortcuts --}}
   <section class="dash-hero" style="--dash-hero-image: url('{{ asset('img/facilities/busalian-hall.jpg') }}')">
     <div>
       <p class="dash-hero-date">{{ $now->format('l, F j, Y') }}</p>
-      <h1>{{ $greeting }}, {{ $adminName }}</h1>
-      <p>{{ $repairOnly ? "Here's the state of repair and maintenance requests today." : "Here's what's happening across University of Antique facilities today." }}</p>
+      <h1>Dashboard</h1>
+      <p>{{ $repairOnly ? 'Repair and maintenance activity.' : 'Facility requests, reservations and campus availability.' }}</p>
     </div>
     <div class="dash-hero-actions">
       @if ($repairOnly)
@@ -49,79 +46,54 @@
     </div>
   </section>
 
-  {{-- KPI tiles --}}
+  {{-- KPI tiles double as shortcuts into their filtered work queues --}}
   <section class="dash-stats" aria-label="Key figures">
     @if ($showFacilities)
-    <div class="dash-stat is-dark">
-      <div class="dash-stat-top">
+      <a href="{{ route('admin.forms.facilities.index') }}" class="dash-stat is-dark">
         <span class="dash-stat-label">Facility requests</span>
-        <span class="dash-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span>
-      </div>
-      <span class="dash-stat-value">{{ $facilitiesStats['total'] }}</span>
-      <span class="dash-stat-hint">All submitted requests</span>
-    </div>
-    <div class="dash-stat">
-      <div class="dash-stat-top">
+        <span class="dash-stat-value">{{ $facilitiesStats['total'] }}</span>
+        <span class="dash-stat-hint">All submitted requests</span>
+      </a>
+      <a href="{{ route('admin.forms.facilities.index', ['status' => 'pending']) }}" class="dash-stat">
         <span class="dash-stat-label">Awaiting approval</span>
-        <span class="dash-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-      </div>
-      <span class="dash-stat-value">{{ $facilitiesStats['pending'] }}</span>
-      <span class="dash-stat-hint">Pending review</span>
-    </div>
-    <div class="dash-stat">
-      <div class="dash-stat-top">
+        <span class="dash-stat-value">{{ $facilitiesStats['pending'] }}</span>
+        <span class="dash-stat-hint">Pending review</span>
+      </a>
+      <a href="{{ route('admin.forms.facilities.index', ['status' => 'reserved']) }}" class="dash-stat">
         <span class="dash-stat-label">Reserved</span>
-        <span class="dash-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg></span>
-      </div>
-      <span class="dash-stat-value">{{ $facilitiesStats['reserved'] }}</span>
-      <span class="dash-stat-hint">Confirmed bookings</span>
-    </div>
+        <span class="dash-stat-value">{{ $facilitiesStats['reserved'] }}</span>
+        <span class="dash-stat-hint">Confirmed bookings</span>
+      </a>
     @endif
-    @unless ($showRepair)
-    <div class="dash-stat">
-      <div class="dash-stat-top">
+    @if ($showFacilities && ! $showRepair)
+      <a href="{{ route('admin.forms.facilities.index', ['status' => 'pending_payment']) }}" class="dash-stat">
         <span class="dash-stat-label">Awaiting payment</span>
-        <span class="dash-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg></span>
-      </div>
-      <span class="dash-stat-value">{{ $facilitiesStats['pending_payment'] }}</span>
-      <span class="dash-stat-hint">Approved, payment not verified</span>
-    </div>
-    @endunless
-    @if ($repairOnly)
-    <div class="dash-stat is-dark">
-      <div class="dash-stat-top">
-        <span class="dash-stat-label">Repair requests</span>
-        <span class="dash-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span>
-      </div>
-      <span class="dash-stat-value">{{ $maintenanceStats['total'] }}</span>
-      <span class="dash-stat-hint">All tickets received</span>
-    </div>
-    <div class="dash-stat">
-      <div class="dash-stat-top">
-        <span class="dash-stat-label">In progress</span>
-        <span class="dash-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-      </div>
-      <span class="dash-stat-value">{{ $maintenanceStats['ongoing'] }}</span>
-      <span class="dash-stat-hint">Ongoing repairs</span>
-    </div>
-    <div class="dash-stat">
-      <div class="dash-stat-top">
-        <span class="dash-stat-label">Completed</span>
-        <span class="dash-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg></span>
-      </div>
-      <span class="dash-stat-value">{{ $maintenanceStats['success'] }}</span>
-      <span class="dash-stat-hint">Marked success</span>
-    </div>
+        <span class="dash-stat-value">{{ $facilitiesStats['pending_payment'] }}</span>
+        <span class="dash-stat-hint">Receipts to verify</span>
+      </a>
     @endif
-    @if ($showRepair)
-    <div class="dash-stat">
-      <div class="dash-stat-top">
+    @if ($repairOnly)
+      <a href="{{ route('admin.maintenance-tickets.index') }}" class="dash-stat is-dark">
+        <span class="dash-stat-label">Repair requests</span>
+        <span class="dash-stat-value">{{ $maintenanceStats['total'] }}</span>
+        <span class="dash-stat-hint">All tickets received</span>
+      </a>
+      <a href="{{ route('admin.maintenance-tickets.index', ['status' => 'ongoing']) }}" class="dash-stat">
+        <span class="dash-stat-label">In progress</span>
+        <span class="dash-stat-value">{{ $maintenanceStats['ongoing'] }}</span>
+        <span class="dash-stat-hint">Ongoing repairs</span>
+      </a>
+      <a href="{{ route('admin.maintenance-tickets.completed') }}" class="dash-stat">
+        <span class="dash-stat-label">Completed</span>
+        <span class="dash-stat-value">{{ $maintenanceStats['success'] }}</span>
+        <span class="dash-stat-hint">Marked success</span>
+      </a>
+    @elseif ($showRepair)
+      <a href="{{ route('admin.maintenance-tickets.index') }}" class="dash-stat">
         <span class="dash-stat-label">Open maintenance</span>
-        <span class="dash-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4 2.5-2.5z"/></svg></span>
-      </div>
-      <span class="dash-stat-value">{{ $openTickets }}</span>
-      <span class="dash-stat-hint">Pending, notified &amp; in progress</span>
-    </div>
+        <span class="dash-stat-value">{{ $openTickets }}</span>
+        <span class="dash-stat-hint">Pending, notified &amp; in progress</span>
+      </a>
     @endif
   </section>
 

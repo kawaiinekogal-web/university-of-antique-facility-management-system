@@ -11,6 +11,7 @@ use App\Services\BookingService;
 use App\Services\GuestRequestEmailService;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 
 class FormSubmissionController extends Controller
@@ -36,7 +37,7 @@ class FormSubmissionController extends Controller
                     $query->where('status', 'pending_payment')
                         ->orWhere(function ($query) {
                             $query->where('status', 'approved')
-                                ->where('payment_status', 'payment_uploaded');
+                            ->whereIn('payment_status', ['pending_payment', 'payment_uploaded']);
                         });
                 });
             } else {
@@ -59,11 +60,20 @@ class FormSubmissionController extends Controller
             $query->whereRaw('JSON_UNQUOTE(JSON_EXTRACT(payload, \'$.date_activity\')) LIKE ?', [$request->input('month') . '%']);
         }
 
-        // Search by the requester's ticket code (FM-<year>-<no.>) or by control number
+        // Search by short, signed, or legacy ticket code, or by control number
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
-            if (preg_match('/^FM-(\d{4})-(\d{1,10})$/i', preg_replace('/\s+/', '', $search), $m)) {
-                $query->whereKey((int) $m[2])->whereYear('created_at', (int) $m[1]);
+            $shortCode = FormSubmission::normalizeShortTicketCode($search);
+            $ticketCode = FormSubmission::ticketCodeParts(strtoupper(preg_replace('/\s+/', '', $search)));
+            if ($shortCode) {
+                $query->where(function ($query) use ($shortCode) {
+                    $query->where('payload->tracking_code', $shortCode);
+                    if (Schema::hasColumn('form_submissions', 'tracking_code')) {
+                        $query->orWhere('tracking_code', $shortCode);
+                    }
+                });
+            } elseif ($ticketCode) {
+                $query->whereKey($ticketCode['id'])->whereYear('created_at', (int) $ticketCode['year']);
             } else {
                 $query->whereRaw('JSON_EXTRACT(payload, \'$.control_no\') LIKE ?', ['%' . $search . '%']);
             }
@@ -98,14 +108,49 @@ class FormSubmissionController extends Controller
         $facilityById = Facility::whereIn('id', $facilityIds)->get()->keyBy('id');
         $facilities = collect($facilityIds)->map(fn ($id) => $facilityById->get($id))->filter()->values();
         $facility = $facilities->first();
+        $quote = $submission->requester_type === 'guest' ? $submission->rentalQuote() : null;
 
-        return view('admin.forms.facilities_show', compact('submission', 'payload', 'facility', 'facilities'));
+        return view('admin.forms.facilities_show', compact('submission', 'payload', 'facility', 'facilities', 'quote'));
+    }
+
+    public function updateGuestPricing(Request $request, FormSubmission $submission)
+    {
+        abort_unless($submission->type === 'facilities_utilization' && $submission->requester_type === 'guest', 404);
+        abort_unless(
+            $submission->status === 'pending'
+                || ($submission->status === 'pending_payment' && $submission->payment_status === 'payment_verified'),
+            403
+        );
+
+        $validated = $request->validate([
+            'venue_rates' => ['required', 'array', 'min:1'],
+            'venue_rates.*' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
+        ]);
+
+        $payload = $submission->payload ?? [];
+        $facilityIds = $payload['facility_ids'] ?? (isset($payload['facility_id']) ? [$payload['facility_id']] : []);
+        $expectedIds = collect($facilityIds)->map(fn ($id) => (string) (int) $id)->unique()->sort()->values()->all();
+        $submittedIds = collect(array_keys($validated['venue_rates']))->map('strval')->sort()->values()->all();
+        if ($expectedIds === [] || $submittedIds !== $expectedIds) {
+            return back()->withErrors(['venue_rates' => 'Enter a rate for every requested venue and no others.'])->withInput();
+        }
+
+        $rates = [];
+        foreach ($validated['venue_rates'] as $facilityId => $rate) {
+            $rates[(string) $facilityId] = round((float) $rate, 2);
+        }
+        $guestPricing = is_array($payload['guest_pricing'] ?? null) ? $payload['guest_pricing'] : [];
+        $payload['guest_pricing'] = array_merge($guestPricing, ['rates' => $rates]);
+        $submission->payload = $payload;
+        $submission->save();
+
+        return back()->with('status', 'Venue rates saved. Review the updated total and guest form before approving.');
     }
 
     /**
      * Approve a submission (GSU side).
      */
-    public function approve(FormSubmission $submission)
+    public function approve(Request $request, FormSubmission $submission)
     {
         if ($submission->type !== 'facilities_utilization') {
             abort(404);
@@ -118,6 +163,17 @@ class FormSubmissionController extends Controller
         // Check if payment is required and uploaded but not verified
         if ($submission->payment_status === 'payment_uploaded') {
             return back()->withErrors(['status' => 'Please verify the payment attachment before approving this request.']);
+        }
+
+        if ($submission->requester_type === 'guest') {
+            if (! $request->boolean('pricing_confirmed')) {
+                return back()->withErrors(['pricing_confirmed' => 'Confirm the guest pricing before approving this request.']);
+            }
+
+            $quote = $submission->rentalQuote();
+            if (! $quote['complete'] || $quote['rows'] === []) {
+                return back()->withErrors(['pricing_confirmed' => 'Set a valid rate for every requested venue before approving this request.']);
+            }
         }
 
         $booking = null;
@@ -140,9 +196,16 @@ class FormSubmissionController extends Controller
         }
 
         $payload['approved_datetime'] = now()->format('M d, Y h:i A');
+        if ($submission->requester_type === 'guest') {
+            $payload['guest_pricing']['confirmed_at'] = now()->format('M d, Y h:i A');
+            $payload['guest_pricing']['confirmed_by'] = $request->user()?->id;
+        }
         $submission->payload = $payload;
-        if ($submission->requester_type === 'guest' && $submission->payment_status === 'not_required') {
-            $submission->payment_status = 'pending_payment';
+        if ($submission->requester_type === 'guest') {
+            $submission->status = 'approved';
+            if (in_array($submission->payment_status, [null, 'not_required'], true)) {
+                $submission->payment_status = 'pending_payment';
+            }
         }
         $submission->save();
         $this->guestRequestEmails->sendSubmissionUpdate(

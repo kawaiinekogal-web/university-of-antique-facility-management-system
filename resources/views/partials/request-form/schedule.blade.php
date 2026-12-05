@@ -42,7 +42,7 @@
                             <input type="text" name="date_end" id="date_end" inputmode="numeric" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" placeholder="YYYY-MM-DD" class="pk-input" min="{{ $minActivityDate }}" value="{{ old('date_end') }}" disabled @error('date_end') aria-invalid="true" @enderror>
                         </div>
                     </div>
-                    <div class="dp-times">
+                    <div class="dp-times" id="standard-time-fields">
                         <div class="pk-field">
                             <label for="start_time" class="pk-label">Start Time <span class="pk-req">*</span></label>
                             <input type="time" name="start_time" id="start_time" required min="06:00" max="19:00" class="pk-input" value="{{ old('start_time') }}" @error('start_time') aria-invalid="true" @enderror>
@@ -53,6 +53,10 @@
                         </div>
                     </div>
                 </div>
+                <section class="daily-schedules" id="daily-schedule-container" aria-label="Schedule for each event day" hidden>
+                    <p class="daily-schedules-intro">Set the venues, times and equipment separately for each day.</p>
+                    <div class="daily-schedule-list" id="daily-schedule-cards"></div>
+                </section>
                 <div id="time-availability" class="time-availability is-neutral" role="status" aria-live="polite" data-conflict="false">
                     <strong>Availability check</strong>
                     <p>Choose a date, facility and time to check for conflicts.</p>

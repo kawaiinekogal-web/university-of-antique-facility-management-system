@@ -9,7 +9,7 @@
     $mineLabel ??= null;
     $selectedFacilityIds = array_map('intval', (array) old('facility_ids', old('facility_id') ? [old('facility_id')] : ($selectedFacilityIds ?? [])));
 @endphp
-<div class="pk-step">
+<div class="pk-step" data-single-day-step="venues">
     <span class="pk-step-num">{{ $step }}</span>
     <div>
         <h2>Venues <span class="pk-req u-text-danger">*</span></h2>
@@ -29,6 +29,10 @@
                 <span><i class="u-bg-warn"></i>Partly booked · AM or PM only</span>
                 <span><i class="u-bg-danger"></i>Fully booked · whole day</span>
             </span>
+        </div>
+        <div class="vb-actions" aria-label="Venue selection">
+            <button type="button" class="pk-btn-outline" id="venues-select-all">Select all facilities</button>
+            <button type="button" class="pk-btn-outline" id="venues-clear-all">Clear selection</button>
         </div>
         <div class="vb-grid" role="group" aria-label="Venues">
             @foreach ($facilities as $facility)

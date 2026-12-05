@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Log;
  *
  * messages():    JSON list of messages newer than ?after=<id> (the page polls this every few seconds)
  * sendMessage(): adds a message (JSON for the page script, redirect for a plain form post) and notifies the other side
- * Closed tickets (Success / Replacement) are read-only.
+ * Resolved tickets are read-only; a replacement remains active until the requester confirms success.
  */
 trait HandlesTicketMessages
 {

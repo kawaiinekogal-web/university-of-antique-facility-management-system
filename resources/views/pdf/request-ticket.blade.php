@@ -68,11 +68,25 @@
             <td><div class="dt">Date</div><div class="dd">{{ $dateLabel }}@if ($dateSub)<small>{{ $dateSub }}</small>@endif</div></td>
             <td><div class="dt">Time</div><div class="dd">{{ $timeLabel }}</div></td>
         </tr>
+        @if ($dailySchedules)
+            <tr>
+                <td colspan="2">
+                    <div class="dt">Schedule by day</div>
+                    <div class="dd">
+                        @foreach ($dailySchedules as $schedule)
+                            <div>{{ $schedule['date'] }} · {{ $schedule['time'] }} · {{ implode(', ', $schedule['venues']) ?: 'No venue' }}@if ($schedule['equipment']) · {{ implode(', ', $schedule['equipment']) }}@endif</div>
+                        @endforeach
+                    </div>
+                </td>
+            </tr>
+        @endif
         <tr><td colspan="2"><div class="dt">Purpose</div><div class="dd">{{ $p['purpose'] ?? '—' }}</div></td></tr>
         @if (!empty($p['number_of_persons']))
             <tr><td colspan="2"><div class="dt">Persons</div><div class="dd">{{ number_format($p['number_of_persons']) }}</div></td></tr>
         @endif
-        <tr><td colspan="2"><div class="dt">Equipment</div><div class="dd">{{ $equipment->isNotEmpty() ? $equipment->join(', ') : 'None requested' }}</div></td></tr>
+        @unless ($dailySchedules)
+            <tr><td colspan="2"><div class="dt">Equipment</div><div class="dd">{{ $equipment->isNotEmpty() ? $equipment->join(', ') : 'None requested' }}</div></td></tr>
+        @endunless
         <tr>
             <td><div class="dt">Noted by</div><div class="dd">{{ $notedBy }}</div></td>
             <td><div class="dt">Requested by</div><div class="dd">{{ $requester }}</div></td>

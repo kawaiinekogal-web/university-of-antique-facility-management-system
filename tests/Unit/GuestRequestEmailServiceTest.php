@@ -25,10 +25,9 @@ class GuestRequestEmailServiceTest extends TestCase
 
         app(GuestRequestEmailService::class)->sendSubmissionUpdate($submission, 'approved');
 
-        Mail::assertSent(GuestRequestStatusUpdate::class, function (GuestRequestStatusUpdate $mail) {
+        Mail::assertSent(GuestRequestStatusUpdate::class, function (GuestRequestStatusUpdate $mail) use ($submission) {
             return $mail->hasTo('guest@example.com')
-                && $mail->trackingCode === 'FM-' . now()->format('Y') . '-00042'
-                && $mail->lastName === 'Dela Cruz'
+                && $mail->trackingCode === $submission->ticket_code
                 && $mail->event === 'approved';
         });
     }
@@ -48,13 +47,12 @@ class GuestRequestEmailServiceTest extends TestCase
 
     public function test_guest_emails_distinguish_approval_from_reservation_and_explain_denial(): void
     {
-        $approved = new GuestRequestStatusUpdate('Taylor Dela Cruz', 'FM-2026-00042', 'Dela Cruz', 'approved');
+        $approved = new GuestRequestStatusUpdate('Taylor Dela Cruz', 'FM-2026-00042', 'approved');
         $this->assertStringContainsString('not reserved yet', $approved->render());
 
         $denied = new GuestRequestStatusUpdate(
             'Taylor Dela Cruz',
             'FM-2026-00042',
-            'Dela Cruz',
             'reservation_denied',
             ['reason' => 'The venue became unavailable.']
         );

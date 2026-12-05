@@ -8,6 +8,7 @@
         'ongoing' => 'is-info',
         'success' => 'is-good',
         'replacement' => 'is-bad',
+        'awaiting_confirmation' => 'is-warn',
         default   => 'is-neutral',
     };
     $initialsOf = fn ($name) => collect(preg_split('/\s+/', trim((string) $name)))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('') ?: '?';
@@ -86,7 +87,7 @@
                                         {{ $ticket->facility?->name ?? $ticket->facility_other ?? 'Facility removed' }}
                                     </span>
                                 </td>
-                                <td><span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst($ticket->status) }}</span></td>
+                                <td><span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst(str_replace('_', ' ', $ticket->status)) }}</span></td>
                                 <td class="pk-nowrap">{{ $ticket->requested_at?->format('M d, Y') ?? $ticket->created_at->format('M d, Y') }}</td>
                                 <td>
                                     <a class="pk-row-link" href="{{ route('admin.maintenance-tickets.show', $ticket) }}">
@@ -133,7 +134,7 @@
                                         {{ $ticket->facility?->name ?? $ticket->facility_other ?? 'Facility removed' }}
                                     </span>
                                 </td>
-                                <td><span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst($ticket->status) }}</span></td>
+                                <td><span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst(str_replace('_', ' ', $ticket->status)) }}</span></td>
                                 <td class="pk-nowrap">{{ $ticket->completed_at?->format('M d, Y') ?? '-' }}</td>
                                 <td>
                                     <a class="pk-row-link" href="{{ route('admin.maintenance-tickets.show', $ticket) }}">
@@ -151,7 +152,7 @@
             <div class="pk-empty">
                 <span class="pk-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg></span>
                 <h3>No completed tasks yet</h3>
-                <p>Tickets marked success or replacement move here.</p>
+                <p>Tickets move here after the requester confirms the work is resolved.</p>
             </div>
         @endif
     </section>

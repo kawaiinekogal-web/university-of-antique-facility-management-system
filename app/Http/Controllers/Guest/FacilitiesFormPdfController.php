@@ -21,26 +21,32 @@ class FacilitiesFormPdfController extends Controller
      */
     public function generate(Request $request, FormSubmission $submission): BinaryFileResponse
     {
-        // Only allow PDF generation for approved guest submissions
+        $user = $request->user();
+        $isAdmin = $user?->managesFacilities() ?? false;
+        $canAdminPreview = $isAdmin && in_array($submission->status, ['pending', 'pending_payment', 'approved', 'reserved'], true);
+        $canGuestDownload = in_array($submission->status, ['approved', 'reserved'], true);
+
         if ($submission->type !== 'facilities_utilization'
-            || ! in_array($submission->status, ['approved', 'reserved'], true)) {
+            || $submission->requester_type !== 'guest'
+            || (! $canAdminPreview && ! $canGuestDownload)) {
             abort(403, 'PDF generation is only available for approved requests.');
         }
 
         // Verify the user owns this submission or is an admin
-        $user = $request->user();
-        if (! $request->hasValidSignature(false) && ! ($user?->managesFacilities() || $submission->requester_id === $user?->id)) {
+        if (! $request->hasValidSignature(false) && ! ($isAdmin || $submission->requester_id === $user?->id)) {
             abort(403, 'Unauthorized access.');
         }
 
         $payload = $submission->payload ?? [];
         $quote = $submission->rentalQuote();
         $facilities = $quote['facilities'];
-        $facilityRows = $quote['rows'];
+        $facilityRows = $quote['schedule_rows'] ?? $quote['rows'];
         $rentalTotal = $quote['total'];
         $startDate = $payload['date_activity'] ?? '';
         $endDate = $payload['date_end'] ?? $startDate;
-        $timeRange = $payload['time_range'] ?? [];
+        $dailySchedules = $payload['daily_schedules'] ?? [];
+        $hasDailySchedules = is_array($dailySchedules) && count($dailySchedules) > 1;
+        $timeRange = $hasDailySchedules ? [] : ($payload['time_range'] ?? []);
 
         $controlNo = $payload['control_no'] ?? '';
         $dateRequest = $payload['date_request'] ?? now()->toDateString();
@@ -50,7 +56,19 @@ class FacilitiesFormPdfController extends Controller
         $organization = $payload['organization'] ?? '';
         $address = $payload['address'] ?? '';
         $purpose = $payload['purpose'] ?? '';
-        $equipment = $payload['equipment'] ?? [];
+        $equipment = $hasDailySchedules ? [] : ($payload['equipment'] ?? []);
+        $equipmentOthers = $hasDailySchedules ? [] : ($payload['equipment_others'] ?? []);
+        if ($hasDailySchedules) {
+            $dailyEquipment = collect($dailySchedules)->map(function (array $schedule): string {
+                $items = \App\Models\FormSubmission::equipmentItems([
+                    'equipment' => $schedule['equipment'] ?? [],
+                    'equipment_others' => $schedule['equipment_others'] ?? [],
+                ])->map(fn ($item) => $item['qty'] . ' × ' . $item['label'])->join(', ');
+
+                return ($schedule['date'] ?? 'Date not set') . ': ' . ($items ?: 'No equipment requested');
+            })->join('; ');
+            $purpose .= ' | Daily equipment: ' . $dailyEquipment;
+        }
         $notedName = $payload['noted_signatory_name'] ?? $payload['noted_signatory_custom'] ?? '';
 
         // Load the Guest DOCX template
@@ -83,20 +101,25 @@ class FacilitiesFormPdfController extends Controller
             'time_range' => $timeRange,
             'purpose' => $purpose,
             'equipment' => $equipment,
-            'equipment_others' => $payload['equipment_others'] ?? [],
+            'equipment_others' => $equipmentOthers,
             'noted_name' => $notedName,
             'facility_rows' => $facilityRows,
             'rental_total' => $rentalTotal,
+            'daily_schedule' => $hasDailySchedules,
         ]);
 
         // Convert to PDF using LibreOffice
-        return $this->convertAndDownload($docxPath, 'Guest-Facilities-Form-'.$controlNo);
+        return $this->convertAndDownload(
+            $docxPath,
+            'Guest-Facilities-Form-' . ($controlNo ?: $submission->ticket_code),
+            $isAdmin
+        );
     }
 
     /**
      * DOCX → PDF via LibreOffice (same as admin controller).
      */
-    private function convertAndDownload(string $docxPath, string $baseName): BinaryFileResponse
+    private function convertAndDownload(string $docxPath, string $baseName, bool $inline = false): BinaryFileResponse
     {
         $outDir  = sys_get_temp_dir();
         $pdfPath = $outDir . '/' . pathinfo($docxPath, PATHINFO_FILENAME) . '.pdf';
@@ -105,7 +128,8 @@ class FacilitiesFormPdfController extends Controller
             $process = new Process(['soffice', '--headless', '--convert-to', 'pdf', '--outdir', $outDir, $docxPath]);
             $process->setTimeout(60);
             $process->run();
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
+            report($exception);
         }
 
         if (! file_exists($pdfPath)) {
@@ -127,20 +151,19 @@ class FacilitiesFormPdfController extends Controller
         }
 
         if (!file_exists($pdfPath)) {
-            // Fallback: return the filled DOCX if PDF conversion fails
-            return response()
-                ->download($docxPath, $baseName . '.docx')
-                ->deleteFileAfterSend(true);
+            @unlink($docxPath);
+            abort(500, 'Could not generate the completed guest payment form PDF.');
         }
 
         // Remove the temp DOCX file
         @unlink($docxPath);
 
-        // Display inline so the PDF opens in the browser's viewer
+        $disposition = $inline ? 'inline' : 'attachment';
+
         return response()
             ->file($pdfPath, [
                 'Content-Type'        => 'application/pdf',
-                'Content-Disposition' => 'inline; filename="' . $baseName . '.pdf"',
+                'Content-Disposition' => $disposition . '; filename="' . $baseName . '.pdf"',
             ])
             ->deleteFileAfterSend(true);
     }

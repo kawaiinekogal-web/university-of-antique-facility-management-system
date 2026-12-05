@@ -50,7 +50,7 @@
 
 
     <div class="pk-form-layout">
-        <form method="POST" action="{{ route('public.request.store') }}" enctype="multipart/form-data" class="pk-form-card" id="rental-form">
+        <form method="POST" action="{{ route('public.request.store') }}" enctype="multipart/form-data" class="pk-form-card" id="rental-form" data-form-wizard>
             @include('partials.form-errors', ['form' => 'rental-form'])
             @csrf
             <div class="pr-trap" aria-hidden="true"><label for="website">Website</label><input type="text" name="website" id="website" tabindex="-1" autocomplete="off"></div>
@@ -60,18 +60,12 @@
                 <span class="pk-step-num">01</span>
                 <div>
                     <h2>Applicant</h2>
-                    <p class="pk-step-intro">Enter your name and the exact last name you will use with your ticket code to track this request.</p>
+                    <p class="pk-step-intro">Enter your contact details. Your ticket code will let you track this request.</p>
                     <div class="pk-grid-2">
                         <div class="pk-field">
                             <label class="pk-label" for="client_name">Full name <span class="pk-req">*</span></label>
                             <input type="text" name="client_name" id="client_name" required maxlength="120" pattern="\p{L}+([ '’\-]\p{L}+)*" title="Use letters, spaces, hyphens, or apostrophes only." autocomplete="name" class="pk-input" value="{{ old('client_name') }}" placeholder="First and last name" @error('client_name') aria-invalid="true" @enderror>
                             @error('client_name')<p class="pr-err">{{ $message }}</p>@enderror
-                        </div>
-                        <div class="pk-field">
-                            <label class="pk-label" for="last_name">Last name for tracking <span class="pk-req">*</span></label>
-                            <input type="text" name="last_name" id="last_name" required maxlength="120" pattern="\p{L}+([ '’\-]\p{L}+)*" title="Use letters, spaces, hyphens, or apostrophes only." autocomplete="family-name" class="pk-input" value="{{ old('last_name') }}" @error('last_name') aria-invalid="true" @enderror>
-                            @error('last_name')<p class="pr-err">{{ $message }}</p>@enderror
-                            <p class="pk-help">Enter it exactly as you will type it in the status tracker.</p>
                         </div>
                         <div class="pk-field">
                             <label class="pk-label" for="contact_number">Contact No. <span class="pk-req">*</span></label>
@@ -81,15 +75,39 @@
                         </div>
                         <div class="pk-field">
                             <label class="pk-label" for="email">Email Address <span class="pk-req">*</span></label>
-                            <input type="email" name="email" id="email" required maxlength="160" autocomplete="email" class="pk-input" value="{{ old('email') }}" placeholder="name@example.com" aria-describedby="email-help" @error('email') aria-invalid="true" @enderror>
+                            <div class="pr-email-row">
+                                <input type="text" name="email_local" id="email_local" required maxlength="80" autocomplete="email" class="pk-input" value="{{ old('email_local') }}" placeholder="Email name" aria-describedby="email-help">
+                                <select name="email_domain" id="email_domain" class="pk-input" aria-label="Email domain">
+                                    <option value="@gmail.com" @selected(old('email_domain', '@gmail.com') === '@gmail.com')>@gmail.com</option>
+                                    <option value="@yahoo.com" @selected(old('email_domain') === '@yahoo.com')>@yahoo.com</option>
+                                    <option value="@outlook.com" @selected(old('email_domain') === '@outlook.com')>@outlook.com</option>
+                                    <option value="@ua.edu.ph" @selected(old('email_domain') === '@ua.edu.ph')>@ua.edu.ph</option>
+                                </select>
+                            </div>
+                            <input type="hidden" name="email" id="email" value="{{ old('email') }}">
                             @error('email')<p class="pr-err">{{ $message }}</p>@enderror
                             <p class="pk-help" id="email-help">GSU will use this email to reach you about this request and your payment.</p>
+                            <div class="pr-email-code">
+                                <button type="button" id="email-code-button" class="pk-btn-outline">Get code</button>
+                                <label for="email_verification_code">
+                                    <span class="pk-label">Verification code</span>
+                                    <input type="text" name="email_verification_code" id="email_verification_code" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" class="pk-input" placeholder="6-digit code" autocomplete="one-time-code">
+                                </label>
+                                <button type="button" id="email-code-verify" class="pk-btn-outline">Verify</button>
+                            </div>
+                            <p class="pk-help" id="email-code-status" aria-live="polite"></p>
+                            @error('email_verification_code')<p class="pr-err">{{ $message }}</p>@enderror
                         </div>
                     </div>
                     <div class="u-stack-14 u-mt-14">
                         <div class="pk-field">
                             <label class="pk-label" for="organization">Organization/Agency <span class="pk-req">*</span></label>
                             <input type="text" name="organization" id="organization" required autocomplete="organization" class="pk-input" value="{{ old('organization') }}" placeholder="Company, agency or group you represent" @error('organization') aria-invalid="true" @enderror>
+                            <label class="pr-org-na" for="organization-na">
+                                <input type="checkbox" name="organization_na" id="organization-na" value="1" @checked(old('organization_na')) aria-controls="organization">
+                                <span>Not applicable — I’m booking as an individual</span>
+                            </label>
+                            <input type="hidden" name="organization" id="organization-na-value" value="N/A" disabled>
                             @error('organization')<p class="pr-err">{{ $message }}</p>@enderror
                         </div>
                         @include('partials.address-fields')
@@ -124,12 +142,15 @@
                         <label class="pk-label" for="noted_signatory_custom">Noted by (Immediate Head) <span class="pk-req">*</span></label>
                         {{-- Guests always name their own head; the server expects noted_signatory_id = custom --}}
                         <input type="hidden" name="noted_signatory_id" value="custom">
+                        <label class="pk-check u-mb-8">
+                            <input type="checkbox" name="noted_signatory_na" id="noted-signatory-na" value="1" @checked(old('noted_signatory_na'))>
+                            <span>Not applicable — use the requester's name</span>
+                        </label>
                         <input type="text" name="noted_signatory_custom" id="noted_signatory_custom" required class="pk-input" autocomplete="name" value="{{ old('noted_signatory_custom') }}" placeholder="Full name" @error('noted_signatory_custom') aria-invalid="true" @enderror>
                         @error('noted_signatory_custom')<p class="pr-err">{{ $message }}</p>@enderror
                         @error('noted_signatory_id')<p class="pr-err">{{ $message }}</p>@enderror
                         <p class="pk-help">Full name of your organization's representative or immediate head.</p>
                     </div>
-                    <p class="ga-small">Director/Unit Head and OIC-VP for Administration and Finance approval will be processed by the GSU office.</p>
                 </div>
             </div>
 
@@ -155,13 +176,16 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
                         <span><strong>Note:</strong> This permit shall also serve as <strong>GATE PASS</strong> for the organizers.</span>
                     </div>
+                    <section class="pr-final-review" aria-labelledby="pr-final-review-title">
+                        <h3 id="pr-final-review-title">Review your application</h3>
+                        @include('partials.request-form.summary', ['label' => 'Final application summary'])
+                        <div class="ga-estimate">
+                            <span>Estimated venue total</span>
+                            <strong id="sum-total-review">₱ 0.00</strong>
+                            <p>Final amount is confirmed by GSU.</p>
+                        </div>
+                    </section>
                 </div>
-            </div>
-
-            {{-- Small screens: the summary sits below the form, so repeat the estimate right above Submit --}}
-            <div class="pr-mtotal" aria-hidden="true">
-                <span>Estimated venue total<small>Final amount is confirmed by GSU.</small></span>
-                <strong id="sum-total-m">₱ 0.00</strong>
             </div>
 
             {{-- Submit Buttons --}}
@@ -174,17 +198,93 @@
             </div>
         </form>
 
-        <aside class="pk-aside" aria-label="Application summary">
-            @include('partials.request-form.summary', ['label' => 'Application summary'])
-            <div class="ga-estimate">
-                <span>Estimated venue total</span>
-                <strong id="sum-total">₱ 0.00</strong>
-                <p>Final amount is confirmed by GSU.</p>
-            </div>
-        </aside>
     </div>
 </div>
 
+<script>
+(function () {
+    const local = document.getElementById('email_local');
+    const domain = document.getElementById('email_domain');
+    const email = document.getElementById('email');
+    const status = document.getElementById('email-code-status');
+    const button = document.getElementById('email-code-button');
+    const verifyButton = document.getElementById('email-code-verify');
+    const codeInput = document.getElementById('email_verification_code');
+    function syncEmail() {
+        const localPart = (local?.value || '').trim().replace(/@.*$/, '');
+        if (local) local.value = localPart;
+        email.value = localPart && domain ? localPart + domain.value : '';
+    }
+    local?.addEventListener('input', syncEmail);
+    domain?.addEventListener('change', syncEmail);
+    syncEmail();
+    button?.addEventListener('click', async function () {
+        syncEmail();
+        if (!email.value) {
+            status.textContent = 'Enter an email name first.';
+            local?.focus();
+            return;
+        }
+        button.disabled = true;
+        status.textContent = 'Sending verification code…';
+        try {
+            const response = await fetch(@json(route('public.request.email-code')), {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': @json(csrf_token()),
+                },
+                body: JSON.stringify({ email: email.value }),
+            });
+            const data = await response.json();
+            status.textContent = response.ok ? 'Verification code sent. Check your email.' : (data.message || 'Could not send the code.');
+        } catch (error) {
+            status.textContent = 'Could not send the code. Please try again.';
+        } finally {
+            button.disabled = false;
+        }
+    });
+    verifyButton?.addEventListener('click', async function () {
+        syncEmail();
+        status.className = '';
+        if (!email.value) {
+            status.textContent = 'Enter an email name and request a code first.';
+            local?.focus();
+            return;
+        }
+        if (!/^\d{6}$/.test(codeInput?.value || '')) {
+            status.textContent = 'Enter the complete 6-digit code.';
+            codeInput?.focus();
+            status.style.color = '#b91c1c';
+            return;
+        }
+        verifyButton.disabled = true;
+        status.textContent = 'Checking code…';
+        status.style.color = '';
+        try {
+            const response = await fetch(@json(route('public.request.verify-code')), {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': @json(csrf_token()),
+                },
+                body: JSON.stringify({ email: email.value, code: codeInput.value }),
+            });
+            const data = await response.json();
+            status.textContent = data.message || (response.ok ? 'Code verified successfully.' : 'Invalid code.');
+            status.style.color = response.ok ? '#047857' : '#b91c1c';
+            codeInput.setAttribute('aria-invalid', response.ok ? 'false' : 'true');
+        } catch (error) {
+            status.textContent = 'Could not verify the code. Please try again.';
+            status.style.color = '#b91c1c';
+        } finally {
+            verifyButton.disabled = false;
+        }
+    });
+})();
+</script>
 @include('partials.request-form.script', ['formId' => 'rental-form'])
 <script>
 (function () {
@@ -200,6 +300,17 @@ document.getElementById('pr-back').addEventListener('click', function (e) {
 
 // Rental fee estimate: picked venue card × number of days in the chosen range (final amount is confirmed by GSU)
 const form = document.getElementById('rental-form');
+const organizationField = document.getElementById('organization');
+const organizationNa = document.getElementById('organization-na');
+const organizationNaValue = document.getElementById('organization-na-value');
+function syncOrganizationField() {
+    const notApplicable = organizationNa.checked;
+    organizationField.disabled = notApplicable;
+    organizationField.required = !notApplicable;
+    organizationNaValue.disabled = !notApplicable;
+}
+organizationNa.addEventListener('change', syncOrganizationField);
+syncOrganizationField();
 function selectedVenues() { return Array.from(form.querySelectorAll('input[name="facility_ids[]"]:checked')); }
 function bookingDays() {
     const s = form.querySelector('input[name="date_activity"]').value;
@@ -211,9 +322,29 @@ function bookingDays() {
 }
 const peso = (n) => '₱ ' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function calculateTotal() {
+    const persons = parseInt(document.getElementById('number_of_persons').value, 10) || 0;
+    const dailyCards = Array.from(form.querySelectorAll('.daily-schedule-card'));
+    if (dailyCards.length) {
+        const perDay = dailyCards.map(card => {
+            const venues = Array.from(card.querySelectorAll('[data-daily-venue]:checked'));
+            const fee = venues.reduce((total, venue) => total + (parseFloat(venue.dataset.rentalFee) || 0) * (venue.dataset.perHead ? persons : 1), 0);
+            return {
+                fee,
+                label: card.querySelector('h3').textContent + ': ' + (venues.map(venue => venue.dataset.name).join(', ') || '-'),
+            };
+        });
+        const total = perDay.reduce((sum, day) => sum + day.fee, 0);
+        const fees = [...new Set(perDay.map(day => day.fee))];
+        document.getElementById('facilityNameCell').textContent = perDay.map(day => day.label).join(' · ');
+        document.getElementById('rentalFeeCell').textContent = fees.length === 1 ? peso(fees[0]) : 'Varies';
+        document.getElementById('daysCell').textContent = perDay.length;
+        document.getElementById('hoursCell').textContent = 'Varies';
+        document.getElementById('totalCell').textContent = peso(total);
+        return;
+    }
+
     const venues = selectedVenues();
     // Per-head venues (classrooms, ₱50/head a day) are rate × number of persons; the rest are a flat daily rate
-    const persons = parseInt(document.getElementById('number_of_persons').value, 10) || 0;
     const rentalFee = venues.reduce((total, venue) => total + (parseFloat(venue.dataset.rentalFee) || 0) * (venue.dataset.perHead ? persons : 1), 0);
     const startTime = form.querySelector('input[name="start_time"]').value;
     const endTime = form.querySelector('input[name="end_time"]').value;
@@ -238,8 +369,7 @@ document.getElementById('client_name').addEventListener('input', function () { d
 
 // The estimate shown beside (and, on small screens, above Submit) follows the fee breakdown
 function syncEstimate() {
-    document.getElementById('sum-total').textContent = document.getElementById('totalCell').textContent;
-    document.getElementById('sum-total-m').textContent = document.getElementById('totalCell').textContent;
+    document.getElementById('sum-total-review').textContent = document.getElementById('totalCell').textContent;
 }
 form.addEventListener('input', () => setTimeout(syncEstimate));
 form.addEventListener('change', () => setTimeout(syncEstimate));

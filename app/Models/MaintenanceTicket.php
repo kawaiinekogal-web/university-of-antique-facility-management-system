@@ -54,10 +54,10 @@ class MaintenanceTicket extends Model
         return $this->hasMany(MaintenanceTicketMessage::class)->orderBy('id');
     }
 
-    /** Success / Replacement tickets are closed: their conversation is read-only. */
+    /** A repair ticket is closed only after the requester confirms it is resolved. */
     public function isClosed(): bool
     {
-        return in_array($this->status, ['success', 'replacement'], true);
+        return in_array($this->status, ['success', 'failed', 'completed', 'rejected'], true);
     }
 
     public function staffAssignments()

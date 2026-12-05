@@ -4,6 +4,7 @@
 @php
     $p    = $payload ?? [];
     $code = $submission->ticket_code;
+    $dailySchedules = $submission->dailyScheduleSummaries();
 
     $statusMeta = [
         'pending'         => ['Pending review',         'is-warn'],
@@ -29,9 +30,9 @@
     $clock = function ($t) { try { return $t ? \Carbon\Carbon::createFromFormat('H:i', substr($t, 0, 5)) : null; } catch (\Throwable $e) { return null; } };
     $tFrom = $clock($tr['start'] ?? null);
     $tTo   = $clock($tr['end'] ?? null);
-    $timeLabel = $tFrom ? $tFrom->format('g:i A') . ($tTo ? ' – ' . $tTo->format('g:i A') : '') : '—';
+    $timeLabel = $dailySchedules ? 'Varies by day' : ($tFrom ? $tFrom->format('g:i A') . ($tTo ? ' – ' . $tTo->format('g:i A') : '') : '—');
     $duration  = null;
-    if ($tFrom && $tTo && $tTo->gt($tFrom)) {
+    if (! $dailySchedules && $tFrom && $tTo && $tTo->gt($tFrom)) {
         $mins     = $tFrom->diffInMinutes($tTo);
         $hrs      = round($mins / 30) / 2;
         $duration = ($mins >= 360 ? 'Whole day' : 'Half day') . ' · ' . rtrim(rtrim(number_format($hrs, 1), '0'), '.') . ' ' . ($hrs == 1 ? 'hr' : 'hrs');
@@ -43,7 +44,7 @@
         : collect([$p['facility_name'] ?? null, $p['facility_name_custom'] ?? null])->filter()->values();
     $venueTitle = $venues->isNotEmpty() ? $venues->join(', ') : 'Facility request';
 
-    $equipment = \App\Models\FormSubmission::equipmentItems($p);
+    $equipment = $dailySchedules ? collect() : \App\Models\FormSubmission::equipmentItems($p);
 
     $requester = trim(($p['requester_name'] ?? '') . (!empty($p['requester_unit']) ? ' · ' . $p['requester_unit'] : ''));
 @endphp
@@ -147,7 +148,7 @@
                 <div class="rqd-when-text">
                     <p class="rqd-time">{{ $timeLabel }}</p>
                     <p class="rqd-muted">
-                        {{ $multi ? $days . ' days · same time each day' : ($start ? $start->format('Y') : '') }}
+                        {{ $multi ? $days . ' days · ' . ($dailySchedules ? 'schedule varies by day' : 'same time each day') : ($start ? $start->format('Y') : '') }}
                     </p>
                     @if ($duration)<span class="rqd-chip">{{ $duration }}</span>@endif
                 </div>
@@ -158,6 +159,18 @@
                     <dt>Venue</dt>
                     <dd>{{ $venues->isNotEmpty() ? $venues->join(', ') : 'Not specified' }}</dd>
                 </div>
+                @if ($dailySchedules)
+                    <div class="rqd-row">
+                        <dt>Schedule by day</dt>
+                        <dd>
+                            <ul class="rqd-daily-schedules">
+                                @foreach ($dailySchedules as $schedule)
+                                    <li><strong>{{ $schedule['date'] }}</strong> · {{ $schedule['time'] }} · {{ implode(', ', $schedule['venues']) ?: 'No venue' }}</li>
+                                @endforeach
+                            </ul>
+                        </dd>
+                    </div>
+                @endif
                 <div class="rqd-row">
                     <dt>Purpose</dt>
                     <dd>{{ $p['purpose'] ?? '—' }}</dd>
@@ -190,9 +203,18 @@
             <section class="rqd-card">
                 <div class="rqd-card-head">
                     <h2 class="rqd-card-title">Equipment</h2>
-                    <span class="rqd-count">{{ $equipment->sum('qty') }} {{ \Illuminate\Support\Str::plural('item', $equipment->sum('qty')) }}</span>
+                    <span class="rqd-count">{{ $dailySchedules ? count($dailySchedules) . ' days' : $equipment->sum('qty') . ' ' . \Illuminate\Support\Str::plural('item', $equipment->sum('qty')) }}</span>
                 </div>
-                @if ($equipment->isNotEmpty())
+                @if ($dailySchedules)
+                    <ul class="rqd-equip">
+                        @foreach ($dailySchedules as $schedule)
+                            <li>
+                                <span>{{ $schedule['date'] }} · {{ implode(', ', $schedule['equipment']) ?: 'No equipment requested' }}</span>
+                                <strong>{{ $schedule['time'] }}</strong>
+                            </li>
+                        @endforeach
+                    </ul>
+                @elseif ($equipment->isNotEmpty())
                     <ul class="rqd-equip">
                         @foreach ($equipment as $item)
                             <li><span>{{ $item['label'] }}</span><strong>× {{ $item['qty'] }}</strong></li>

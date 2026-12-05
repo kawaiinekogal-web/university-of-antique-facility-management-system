@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\FacilityController as AdminFacilityController;
 use App\Http\Controllers\Admin\FormSubmissionController as AdminFormSubmissionController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Admin\MonthlyRecordsController as AdminMonthlyRecordsController;
+use App\Http\Controllers\Admin\CollegeController as AdminCollegeController;
 use App\Http\Controllers\College\DashboardController as CollegeDashboardController;
 use App\Http\Controllers\College\FacilityController as CollegeFacilityController;
 use App\Http\Controllers\College\FormController as CollegeFormController;
@@ -16,11 +17,42 @@ use App\Http\Controllers\Org\FormController as OrgFormController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\GsuFormController;
 use App\Http\Controllers\PublicCalendarController;
+use Illuminate\Foundation\Auth\EmailVerificationRequest;
+use Illuminate\Http\Request;
 
 // Authentication routes (simple web login)
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->name('login.post');
 Route::match(['GET','POST'], '/logout', [AuthController::class, 'logout'])->name('logout');
+Route::get('/password/reset/{token}', [\App\Http\Controllers\PasswordResetController::class, 'show'])
+    ->middleware('throttle:10,1')
+    ->name('password.reset');
+Route::post('/password/reset', [\App\Http\Controllers\PasswordResetController::class, 'reset'])
+    ->middleware('throttle:10,1')
+    ->name('password.update');
+
+Route::middleware('auth')->group(function () {
+    Route::get('/email/verify', fn () => view('auth.verify-email'))
+        ->name('verification.notice');
+    Route::get('/email/verify/{id}/{hash}', function (EmailVerificationRequest $request) {
+        $request->fulfill();
+        $user = $request->user();
+        $destination = $user->isCollegeStaff()
+            ? 'college.dashboard'
+            : ($user->isOrgStaff() ? 'org.dashboard' : 'admin.dashboard');
+
+        return redirect()->route($destination)->with('status', 'Your email has been verified.');
+    })->middleware(['signed', 'throttle:6,1'])->name('verification.verify');
+    Route::post('/email/verification-notification', function (Request $request) {
+        if ($request->user()->hasVerifiedEmail()) {
+            return back()->with('status', 'Your email is already verified.');
+        }
+
+        $request->user()->sendEmailVerificationNotification();
+
+        return back()->with('status', 'A new verification link has been sent to your email.');
+    })->middleware('throttle:6,1')->name('verification.send');
+});
 
 // Notifications (for all authenticated users)
 Route::middleware(['auth'])->group(function () {
@@ -36,6 +68,8 @@ Route::get('/', [\App\Http\Controllers\PublicCalendarController::class, 'index']
 Route::get('/calendar/data', [\App\Http\Controllers\PublicCalendarController::class, 'calendarData'])
     ->middleware('throttle:120,1')
     ->name('calendar.data');
+Route::get('/facilities/{facility}/calendar', [PublicCalendarController::class, 'facilityCalendar'])
+    ->name('public.facility-calendar');
 
 Route::prefix('api/addresses')->middleware('throttle:120,1')->group(function () {
     Route::get('/provinces', [\App\Http\Controllers\AddressLookupController::class, 'provinces'])->name('addresses.provinces');
@@ -43,8 +77,8 @@ Route::prefix('api/addresses')->middleware('throttle:120,1')->group(function () 
     Route::get('/barangays/{cityCode}', [\App\Http\Controllers\AddressLookupController::class, 'barangays'])->where('cityCode', '\d{9}')->name('addresses.barangays');
 });
 
-// Landing page "Track a request": look up a facility ticket by its FM code + last name (read-only, rate-limited)
-Route::get('/track/ticket', [\App\Http\Controllers\TicketLookupController::class, 'show'])
+// Landing page "Track a request": lookup values are posted to keep them out of URLs.
+Route::post('/track/ticket', [\App\Http\Controllers\TicketLookupController::class, 'show'])
     ->middleware('throttle:20,1')
     ->name('ticket.lookup');
 
@@ -54,13 +88,19 @@ Route::get('/request-facility', [\App\Http\Controllers\PublicFacilityRequestCont
 Route::post('/request-facility', [\App\Http\Controllers\PublicFacilityRequestController::class, 'store'])
     ->middleware('throttle:5,1')
     ->name('public.request.store');
+Route::post('/request-facility/email-code', [\App\Http\Controllers\PublicFacilityRequestController::class, 'sendEmailCode'])
+    ->middleware('throttle:3,1')
+    ->name('public.request.email-code');
+Route::post('/request-facility/verify-code', [\App\Http\Controllers\PublicFacilityRequestController::class, 'verifyEmailCode'])
+    ->middleware('throttle:20,1')
+    ->name('public.request.verify-code');
 Route::get('/request-facility/submitted/{submission}', [\App\Http\Controllers\PublicFacilityRequestController::class, 'submitted'])
     ->name('public.request.submitted');
 Route::get('/request-ticket/{submission}/download', [\App\Http\Controllers\RequestTicketController::class, 'download'])
     ->middleware(['signed', 'throttle:30,1'])
     ->name('request-ticket.download');
 Route::get('/forms/facilities/{submission}/payment-receipt', [\App\Http\Controllers\PaymentReceiptController::class, 'show'])
-    ->middleware('throttle:30,1')
+    ->middleware(['auth', 'role:admin,facility_staff', 'throttle:30,1'])
     ->name('payment-receipts.show');
 Route::get('/track/ticket/{submission}/payment-receipt', [\App\Http\Controllers\PaymentReceiptController::class, 'showFromTracker'])
     ->middleware(['signed:relative', 'throttle:30,1'])
@@ -94,12 +134,12 @@ Route::get('/healthz', function () {
 });
 
 // GSU portal dashboard: one page, sections follow the access level (admin, facilities, repair)
-Route::middleware(['auth', 'role:admin,facility_staff,maintenance_staff'])->group(function () {
+Route::middleware(['auth', 'verified', 'role:admin,facility_staff,maintenance_staff'])->group(function () {
     Route::get('/admin/dashboard', [AdminDashboardController::class, 'index'])->name('admin.dashboard');
 });
 
 // Repair & maintenance: admins and repair staff
-Route::middleware(['auth', 'role:admin,maintenance_staff'])->group(function () {
+Route::middleware(['auth', 'verified', 'role:admin,maintenance_staff'])->group(function () {
     Route::get('/admin/maintenance-tickets', [\App\Http\Controllers\Admin\MaintenanceTicketController::class, 'index'])
         ->name('admin.maintenance-tickets.index');
     Route::get('/admin/maintenance-tickets/completed', [\App\Http\Controllers\Admin\MaintenanceTicketController::class, 'completed'])
@@ -124,7 +164,7 @@ Route::middleware(['auth', 'role:admin,maintenance_staff'])->group(function () {
 });
 
 // Facilities, requests and reservations: admins and facility staff
-Route::middleware(['auth', 'role:admin,facility_staff'])->group(function () {
+Route::middleware(['auth', 'verified', 'role:admin,facility_staff'])->group(function () {
     // Facilities
     Route::get('/admin/facilities', [AdminFacilityController::class, 'index'])->name('admin.facilities.index');
     Route::get('/admin/facilities/create', [AdminFacilityController::class, 'create'])->name('admin.facilities.create');
@@ -145,6 +185,8 @@ Route::middleware(['auth', 'role:admin,facility_staff'])->group(function () {
         ->name('admin.forms.facilities.show');
     Route::post('/admin/forms/facilities/{submission}/approve', [\App\Http\Controllers\Admin\FormSubmissionController::class, 'approve'])
         ->name('admin.forms.facilities.approve');
+    Route::post('/admin/forms/facilities/{submission}/guest-pricing', [\App\Http\Controllers\Admin\FormSubmissionController::class, 'updateGuestPricing'])
+        ->name('admin.forms.facilities.guest-pricing');
     Route::post('/admin/forms/facilities/{submission}/disapprove', [\App\Http\Controllers\Admin\FormSubmissionController::class, 'disapprove'])
         ->name('admin.forms.facilities.disapprove');
     Route::post('/admin/forms/facilities/{submission}/verify-payment', [\App\Http\Controllers\Admin\FormSubmissionController::class, 'verifyPayment'])
@@ -159,6 +201,10 @@ Route::middleware(['auth', 'role:admin,facility_staff'])->group(function () {
         '/admin/forms/facilities/{submission}/pdf',
         [\App\Http\Controllers\Admin\FacilitiesFormPdfController::class, 'generate']
     )->name('admin.forms.facilities.pdf');
+    Route::get(
+        '/admin/forms/facilities/{submission}/guest-pdf',
+        [\App\Http\Controllers\Guest\FacilitiesFormPdfController::class, 'generate']
+    )->name('admin.forms.facilities.guest-pdf');
 
     // Monthly Records
     Route::get('/admin/monthly-records', [AdminMonthlyRecordsController::class, 'index'])->name('admin.monthly-records.index');
@@ -190,8 +236,10 @@ Route::middleware(['auth', 'role:admin,facility_staff'])->group(function () {
 });
 
 // Admin only (full GSU access)
-Route::middleware(['auth', 'role:admin'])->group(function () {
+Route::middleware(['auth', 'verified', 'role:admin'])->group(function () {
     Route::get('/admin/audit-logs', [AuditLogController::class, 'index'])->name('admin.audit-logs.index');
+    Route::get('/admin/settings', [\App\Http\Controllers\Admin\SiteSettingController::class, 'edit'])->name('admin.settings.edit');
+    Route::put('/admin/settings', [\App\Http\Controllers\Admin\SiteSettingController::class, 'update'])->name('admin.settings.update');
 
     // User management
     Route::get('/admin/users', [\App\Http\Controllers\Admin\UserController::class, 'index'])->name('admin.users.index');
@@ -200,10 +248,15 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/admin/users/{user}/edit', [\App\Http\Controllers\Admin\UserController::class, 'edit'])->name('admin.users.edit');
     Route::put('/admin/users/{user}', [\App\Http\Controllers\Admin\UserController::class, 'update'])->name('admin.users.update');
     Route::patch('/admin/users/{user}/deactivate', [\App\Http\Controllers\Admin\UserController::class, 'deactivate'])->name('admin.users.deactivate');
+    Route::get('/admin/colleges', [AdminCollegeController::class, 'index'])->name('admin.colleges.index');
+    Route::post('/admin/colleges', [AdminCollegeController::class, 'store'])->name('admin.colleges.store');
+    Route::put('/admin/colleges/{college}', [AdminCollegeController::class, 'update'])->name('admin.colleges.update');
+    Route::patch('/admin/colleges/{college}/disable', [AdminCollegeController::class, 'disable'])->name('admin.colleges.disable');
+    Route::post('/admin/colleges/{college}/migrate-users', [AdminCollegeController::class, 'migrateUsers'])->name('admin.colleges.migrate-users');
 });
 
 // College Staff
-Route::middleware(['auth', 'role:college_staff'])->group(function () {
+Route::middleware(['auth', 'verified', 'role:college_staff'])->group(function () {
     Route::get('/college/dashboard', [CollegeDashboardController::class, 'index'])->name('college.dashboard');
 
     Route::get('/college/maintenance-requests', [\App\Http\Controllers\College\MaintenanceTicketController::class, 'index'])
@@ -216,6 +269,8 @@ Route::middleware(['auth', 'role:college_staff'])->group(function () {
         ->name('college.maintenance-tickets.store');
     Route::get('/college/maintenance-requests/{ticket}', [\App\Http\Controllers\College\MaintenanceTicketController::class, 'show'])
         ->name('college.maintenance-tickets.show');
+    Route::post('/college/maintenance-requests/{ticket}/confirm-resolution', [\App\Http\Controllers\College\MaintenanceTicketController::class, 'confirmResolution'])
+        ->name('college.maintenance-tickets.confirm-resolution');
     // Conversation with the admins about this ticket (the page polls the GET route)
     Route::get('/college/maintenance-requests/{ticket}/messages', [\App\Http\Controllers\College\MaintenanceTicketController::class, 'messages'])
         ->name('college.maintenance-tickets.messages');
@@ -262,7 +317,7 @@ Route::middleware(['auth', 'role:college_staff'])->group(function () {
         [\App\Http\Controllers\College\FormController::class, 'cancelFacilities']
     )->name('college.requests.facilities.cancel');
 
-    // Team: college staff add accounts for their own college
+    // Team: only the GSU-designated College Admin manages accounts for this college
     Route::get('/college/users', [\App\Http\Controllers\College\UserController::class, 'index'])->name('college.users.index');
     Route::get('/college/users/create', [\App\Http\Controllers\College\UserController::class, 'create'])->name('college.users.create');
     Route::post('/college/users', [\App\Http\Controllers\College\UserController::class, 'store'])->name('college.users.store');
@@ -273,7 +328,7 @@ Route::middleware(['auth', 'role:college_staff'])->group(function () {
 });
 
 // Org Staff
-Route::middleware(['auth', 'role:org_staff'])->group(function () {
+Route::middleware(['auth', 'verified', 'role:org_staff'])->group(function () {
     Route::get('/org/dashboard', [OrgDashboardController::class, 'index'])->name('org.dashboard');
 
     // Bookings

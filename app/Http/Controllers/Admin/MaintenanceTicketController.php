@@ -14,20 +14,20 @@ class MaintenanceTicketController extends Controller
 {
     use HandlesTicketMessages;
 
-    private const ACTIVE_STATUSES = ['notified', 'pending', 'ongoing'];
-
-    private const COMPLETED_STATUSES = ['success', 'replacement', 'failed', 'completed', 'rejected'];
+    private const COMPLETED_STATUSES = ['success', 'failed', 'completed', 'rejected'];
 
     public function __construct(protected NotificationService $notifications)
     {
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        $activeTickets = MaintenanceTicket::with(['requester', 'facility'])
-            ->whereNotIn('status', self::COMPLETED_STATUSES)
-            ->latest()
-            ->paginate(15, ['*'], 'active_page');
+        $activeQuery = MaintenanceTicket::with(['requester', 'facility'])
+            ->whereNotIn('status', self::COMPLETED_STATUSES);
+        if ($request->query('status') === 'ongoing') {
+            $activeQuery->whereIn('status', ['ongoing', 'awaiting_confirmation']);
+        }
+        $activeTickets = $activeQuery->latest()->paginate(15, ['*'], 'active_page')->withQueryString();
 
         $completedTickets = MaintenanceTicket::with(['requester', 'facility'])
             ->whereIn('status', self::COMPLETED_STATUSES)
@@ -73,10 +73,10 @@ class MaintenanceTicketController extends Controller
             ->selectRaw(
                 'MONTH(created_at) as report_month, COUNT(*) as total,
                 SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) as open_count,
-                SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as ongoing_count,
+                SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) as ongoing_count,
                 SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as success_count,
                 SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) as replacement_count',
-                ['notified', 'pending', 'ongoing', 'success', 'replacement', 'failed']
+                ['notified', 'pending', 'ongoing', 'awaiting_confirmation', 'success', 'replacement', 'failed']
             )
             ->groupByRaw('MONTH(created_at)')
             ->get()
@@ -157,33 +157,50 @@ class MaintenanceTicketController extends Controller
     public function update(Request $request, MaintenanceTicket $ticket)
     {
         $validated = $request->validate([
-            'status' => ['required', Rule::in(['pending', 'ongoing', 'success', 'replacement'])],
-            'admin_remarks' => ['required_if:status,replacement', 'nullable', 'string', 'max:5000'],
+            'status' => [
+                'required',
+                Rule::in(['pending', 'ongoing', 'success', 'replacement', 'awaiting_confirmation']),
+                function (string $attribute, mixed $value, \Closure $fail) use ($ticket): void {
+                    if ($value === 'awaiting_confirmation' && ! $ticket->requester?->isCollegeStaff()) {
+                        $fail('Only college repair requests can wait for requester confirmation.');
+                    }
+                },
+            ],
             'failure_reason' => ['required_if:status,replacement', 'nullable', 'string', 'max:5000'],
-            'resolution_action' => ['required_if:status,replacement', 'nullable', 'string', 'max:5000'],
+            'resolution_action' => ['nullable', 'string', 'max:5000'],
             'replacement_recommendation' => ['nullable', 'string', 'max:5000'],
         ]);
 
-        $statusChanged = $ticket->status !== $validated['status'];
-        $remarksChanged = trim((string) $ticket->admin_remarks) !== trim((string) ($validated['admin_remarks'] ?? ''));
-        $ticket->status = $validated['status'];
-        $ticket->admin_remarks = $validated['admin_remarks'] ?? null;
+        $nextStatus = $validated['status'];
+        if ($nextStatus === 'success' && $ticket->requester?->isCollegeStaff()) {
+            $nextStatus = 'awaiting_confirmation';
+        }
+
+        $statusChanged = $ticket->status !== $nextStatus;
+        $detailsChanged = collect(['failure_reason', 'resolution_action', 'replacement_recommendation'])
+            ->contains(fn (string $field) => trim((string) $ticket->{$field}) !== trim((string) ($validated[$field] ?? '')));
+        $ticket->status = $nextStatus;
         $ticket->failure_reason = $validated['failure_reason'] ?? null;
         $ticket->resolution_action = $validated['resolution_action'] ?? null;
         $ticket->replacement_recommendation = $validated['replacement_recommendation'] ?? null;
-        $ticket->completed_at = in_array($ticket->status, self::COMPLETED_STATUSES, true) ? now() : null;
+        $ticket->completed_at = $ticket->status === 'success' ? now() : null;
         $ticket->save();
 
-        // Tell the sender (and, for college tickets, the whole college) about a new status or a new update
-        if (($statusChanged || $remarksChanged) && $ticket->requester) {
-            $statusLabel = ucfirst($ticket->status);
-            $remarks = $ticket->admin_remarks ? " Admin update: {$ticket->admin_remarks}" : '';
+        if (($statusChanged || $detailsChanged) && $ticket->requester) {
+            $statusLabel = $ticket->status === 'awaiting_confirmation'
+                ? 'Awaiting your confirmation'
+                : ucfirst(str_replace('_', ' ', $ticket->status));
+            $details = $ticket->status === 'replacement'
+                ? " Reason for replacement: {$ticket->failure_reason}"
+                : ($ticket->failure_reason ? " GSU note: {$ticket->failure_reason}" : '');
             foreach ($ticket->requester->collegeTeamIds() as $memberId) {
                 $this->notifications->notifyUser(
                     $memberId,
                     'maintenance_ticket_updated',
-                    $statusChanged ? "Repair request {$statusLabel}" : 'Repair request updated',
-                    "{$ticket->ticket_code} ({$ticket->subject}) is now {$statusLabel}.{$remarks}",
+                    "Repair request {$statusLabel}",
+                    $ticket->status === 'awaiting_confirmation'
+                        ? "{$ticket->ticket_code} ({$ticket->subject}) is ready for your confirmation. Confirm on the ticket page if the repair is resolved."
+                        : "{$ticket->ticket_code} ({$ticket->subject}) is now {$statusLabel}.{$details}",
                     ['ticket_id' => $ticket->id, 'ticket_code' => $ticket->ticket_code, 'status' => $ticket->status]
                 );
             }

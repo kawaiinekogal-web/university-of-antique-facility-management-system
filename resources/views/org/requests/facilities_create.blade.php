@@ -25,7 +25,7 @@
 
 
     <div class="pk-form-layout">
-        <form method="POST" action="{{ route('org.requests.facilities.store') }}" class="pk-form-card" id="request-form" enctype="multipart/form-data">
+        <form method="POST" action="{{ route('org.requests.facilities.store') }}" class="pk-form-card" id="request-form" enctype="multipart/form-data" data-form-wizard>
             @include('partials.form-errors', ['form' => 'request-form'])
             @csrf
 
@@ -45,6 +45,10 @@
                     <div class="pp-block">
                         <p class="pp-title"><span class="pp-title-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>Who will note it? <span class="pk-req u-text-danger">*</span></p>
                         <p class="pp-sub">Organization requests must be noted by a college <strong>Dean</strong> or <strong>Program Head</strong>, even if you're the Governor or another officer. Pick one and type their name.</p>
+                        <label class="pk-check u-mb-8">
+                            <input type="checkbox" name="noted_signatory_na" id="noted-signatory-na" value="1" @checked(old('noted_signatory_na'))>
+                            <span>Not applicable — use {{ auth()->user()->name }} as “Noted by”</span>
+                        </label>
 
                         @error('noted_signatory_id')<p class="pk-error sg-error">{{ $message }}</p>@enderror
                         @error('noted_signatory_name')<p class="pk-error sg-error">{{ $message }}</p>@enderror
@@ -119,10 +123,20 @@
 // Noted by (required): a college Dean or Program Head, or someone else with their position
 (function () {
     const notedRadios = document.querySelectorAll('input[name="noted_signatory_id"]');
+    const notApplicable = document.getElementById('noted-signatory-na');
 
     // Only the picked card's boxes are sent (and required); focus its first box
     function updateNotedUI(focus) {
         const picked = document.querySelector('input[name="noted_signatory_id"]:checked');
+        if (notApplicable?.checked) {
+            notedRadios.forEach(radio => { radio.disabled = true; });
+            document.querySelectorAll('[data-noted-for]').forEach(box => {
+                box.disabled = true;
+                box.required = false;
+            });
+            return;
+        }
+        notedRadios.forEach(radio => { radio.disabled = false; });
         document.querySelectorAll('[data-noted-for]').forEach(box => {
             const on = !!picked && box.dataset.notedFor === picked.value;
             box.disabled = !on;
@@ -132,6 +146,7 @@
         if (focus && first) first.focus({ preventScroll: true });
     }
     notedRadios.forEach(r => r.addEventListener('change', () => updateNotedUI(true)));
+    notApplicable?.addEventListener('change', () => updateNotedUI(false));
     updateNotedUI(false);
 })();
 </script>
