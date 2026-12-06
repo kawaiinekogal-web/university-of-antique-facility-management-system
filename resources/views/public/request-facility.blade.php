@@ -73,7 +73,7 @@
                             @error('contact_number')<p class="pr-err">{{ $message }}</p>@enderror
                             <p class="pk-help" id="contact-number-help">Numbers only, in the format 09XX-XXX-XXXX.</p>
                         </div>
-                        <div class="pk-field">
+                        <div class="pk-field u-grid-full">
                             <label class="pk-label" for="email">Email Address <span class="pk-req">*</span></label>
                             <div class="pr-email-row">
                                 <input type="text" name="email_local" id="email_local" required maxlength="80" autocomplete="email" class="pk-input" value="{{ old('email_local') }}" placeholder="Email name" aria-describedby="email-help">

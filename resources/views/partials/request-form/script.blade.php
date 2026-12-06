@@ -13,14 +13,10 @@ function adjustQty(fieldId, delta) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-// Explicit venue controls for guests and unit staff who need to select several facilities.
+// Venue control: clear every picked facility at once.
 (function () {
-    const selectAll = document.getElementById('venues-select-all');
     const clearAll = document.getElementById('venues-clear-all');
     const boxes = () => Array.from(document.querySelectorAll('input[name="facility_ids[]"]:not(:disabled)'));
-    selectAll?.addEventListener('click', function () {
-        boxes().forEach(box => { box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); });
-    });
     clearAll?.addEventListener('click', function () {
         boxes().forEach(box => { box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); });
     });
@@ -668,8 +664,14 @@ function adjustQty(fieldId, delta) {
             container.hidden = !multi;
             standardTime.hidden = multi;
             if (availability) availability.hidden = multi;
-            form.querySelectorAll('[data-single-day-step]').forEach(step => { step.hidden = multi; });
-            Array.from(form.querySelectorAll('.pk-step')).filter(step => !step.hidden).forEach((step, index) => {
+            // The wizard owns step visibility: mark single-day steps as skipped, then let it re-render tabs
+            form.querySelectorAll('[data-single-day-step]').forEach(step => step.toggleAttribute('data-wizard-skip', multi));
+            form.dispatchEvent(new Event('form-wizard:refresh'));
+            // Number top-level sections; skip only the single-day ones in multi-day mode (the wizard hides
+            // every inactive step, so `hidden` can't be used to tell which sections are in play)
+            Array.from(form.querySelectorAll('.pk-step'))
+                .filter(step => !step.parentElement.closest('.pk-step') && !(multi && step.matches('[data-single-day-step]')))
+                .forEach((step, index) => {
                 const number = step.querySelector('.pk-step-num');
                 if (number) number.textContent = String(index + 1).padStart(2, '0');
             });

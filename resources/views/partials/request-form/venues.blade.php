@@ -31,7 +31,6 @@
             </span>
         </div>
         <div class="vb-actions" aria-label="Venue selection">
-            <button type="button" class="pk-btn-outline" id="venues-select-all">Select all facilities</button>
             <button type="button" class="pk-btn-outline" id="venues-clear-all">Clear selection</button>
         </div>
         <div class="vb-grid" role="group" aria-label="Venues">
@@ -54,7 +53,7 @@
                         <span class="vb-top">
                             <span class="u-minw-0">
                                 <span class="vb-name">{{ $facility->name }}</span>
-                                <span class="vb-owner">{{ $owner }}@if ($mine)<span class="vb-mine">{{ $mineLabel }}</span>@endif @if ($showRates)<span class="vb-rate">{{ \App\Support\VenueRates::rateLabelFor($facility->name) ?? 'Rate set by GSU' }}</span>@endif</span>
+                                <span class="vb-owner">{{ $owner }}@if ($mine)<span class="vb-mine">{{ $mineLabel }}</span>@endif @if ($showRates)<span class="vb-rate">{{ preg_replace(['/₱\s+/u', '/\s*\/\s*/'], ['₱', ' / '], \App\Support\VenueRates::rateLabelFor($facility->name) ?? 'Rate set by GSU') }}</span>@endif</span>
                                 @include('partials.facility-seating-capacity', ['facility' => $facility])
                             </span>
                             <span class="vb-count"><strong class="vb-count-num">–</strong><span>booked</span></span>
