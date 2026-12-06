@@ -101,8 +101,8 @@
                 <div>
                     <h2>{{ $editing ? 'Password' : 'Secure account setup' }}</h2>
                     <p class="ucf-intro">{{ $editing ? 'Use 8–94 characters with uppercase and lowercase letters and at least one special character. Leave blank to keep the current password.' : 'The user will receive a private email link to verify their email and set a password only they know.' }}</p>
+                    @if ($editing)
                     <div class="ucf-fields ucf-password-fields">
-                        @if ($editing)
                         <div class="pk-field">
                             <label for="password" class="pk-label">{{ $editing ? 'New password' : 'Password' }} @unless ($editing)<span class="pk-req">*</span>@endunless</label>
                             <div class="ucf-pass">
@@ -113,7 +113,6 @@
                                 </button>
                             </div>
                         </div>
-                        @endif
                         <div class="pk-field">
                             <label for="password_confirmation" class="pk-label">Confirm {{ $editing ? 'new password' : 'Password' }} @unless ($editing)<span class="pk-req">*</span>@endunless</label>
                             <div class="ucf-pass">
@@ -126,6 +125,7 @@
                             <p class="ucf-match" id="pass-match" aria-live="polite"></p>
                         </div>
                     </div>
+                    @endif
                 </div>
             </div>
 

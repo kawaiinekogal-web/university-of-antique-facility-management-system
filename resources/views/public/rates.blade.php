@@ -114,11 +114,11 @@
         </button>
         <span class="rt-gallery-count" id="rt-gallery-count"></span>
     </div>
-    <div class="rt-gallery-thumbs" id="rt-gallery-thumbs"></div>
     <div class="rt-modal-copy">
         <p class="pk-eyebrow">Venue details</p>
         <h2 id="rt-modal-title"></h2>
         <p id="rt-modal-description"></p>
+        <div class="rt-gallery-thumbs" id="rt-gallery-thumbs"></div>
     </div>
 </dialog>
 
@@ -132,6 +132,8 @@ const renderGallery = () => {
     const thumbs = document.getElementById('rt-gallery-thumbs');
     if (!activeGallery.length) {
         image.hidden = true;
+        document.querySelectorAll('.rt-gallery-arrow').forEach((arrow) => { arrow.hidden = true; });
+        count.hidden = false;
         count.textContent = 'No photos available yet';
         thumbs.replaceChildren();
         return;
@@ -139,7 +141,12 @@ const renderGallery = () => {
     image.hidden = false;
     image.src = activeGallery[activeGalleryIndex];
     image.alt = document.getElementById('rt-modal-title').textContent + ' photo ' + (activeGalleryIndex + 1);
+    // Arrows, counter and thumbnails only help when there is more than one photo
+    const several = activeGallery.length > 1;
+    document.querySelectorAll('.rt-gallery-arrow').forEach((arrow) => { arrow.hidden = !several; });
+    count.hidden = !several;
     count.textContent = (activeGalleryIndex + 1) + ' / ' + activeGallery.length;
+    if (!several) { thumbs.replaceChildren(); return; }
     thumbs.replaceChildren(...activeGallery.map((src, index) => {
         const button = document.createElement('button');
         button.type = 'button';
