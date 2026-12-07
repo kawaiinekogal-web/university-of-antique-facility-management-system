@@ -62,7 +62,6 @@
                 <button type="button" class="notif-tab" role="tab" aria-selected="true" data-filter="all">All</button>
                 <button type="button" class="notif-tab" role="tab" aria-selected="false" data-filter="unread">
                     Unread
-                    <span class="notif-tab-count" data-unread-page>{{ $pageUnread }}</span>
                 </button>
             </div>
         @endif
@@ -80,7 +79,11 @@
                             </span>
                             <div class="notif-body">
                                 <div class="notif-top">
-                                    <h3 class="notif-title">{{ $notification->title }}</h3>
+                                    <h3 class="notif-title">
+                                        <span class="notif-dot" aria-hidden="true"></span>
+                                        @unless ($notification->is_read)<span class="u-sr-only">Unread: </span>@endunless
+                                        {{ $notification->title }}
+                                    </h3>
                                     <time class="notif-time" datetime="{{ $notification->created_at->toIso8601String() }}" title="{{ $notification->created_at->format('M j, Y g:i A') }}">
                                         {{ $notification->created_at->isToday() || $notification->created_at->isYesterday()
                                             ? $notification->created_at->format('g:i A')
@@ -89,18 +92,19 @@
                                 </div>
                                 <p class="notif-message">{{ \Illuminate\Support\Str::limit($notification->message, 200) }}</p>
                                 @if ($notification->type === 'payment_receipt_uploaded' && !empty($notification->data['submission_id']))
-                                    <a class="notif-mark" href="{{ route('admin.forms.facilities.show', $notification->data['submission_id']) }}">View request</a>
+                                    <a class="notif-link" href="{{ route('admin.forms.facilities.show', $notification->data['submission_id']) }}">
+                                        View request
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                                    </a>
                                 @endif
-                                @unless ($notification->is_read)
-                                    <div class="notif-actions">
-                                        <span class="notif-new">New</span>
-                                        <button type="button" class="notif-mark" onclick="markAsRead({{ $notification->id }}, event)">
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-                                            Mark as read
-                                        </button>
-                                    </div>
-                                @endunless
                             </div>
+                            @unless ($notification->is_read)
+                                <div class="notif-actions">
+                                    <button type="button" class="notif-mark" onclick="markAsRead({{ $notification->id }}, event)" title="Mark as read" aria-label="Mark “{{ $notification->title }}” as read">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+                                    </button>
+                                </div>
+                            @endunless
                         </li>
                     @endforeach
                 </ul>
@@ -162,6 +166,8 @@
                 item.classList.remove('is-unread');
                 const actions = item.querySelector('.notif-actions');
                 if (actions) actions.remove();
+                const srUnread = item.querySelector('.notif-title .u-sr-only');
+                if (srUnread) srUnread.remove();
 
                 // Keep the counters (tab, summary, group, bell badge) in step
                 const page = document.getElementById('notif-page');
