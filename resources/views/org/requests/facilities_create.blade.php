@@ -33,9 +33,11 @@
 
             @include('partials.request-form.venues', ['step' => '02', 'scheduleStep' => 1, 'facilities' => collect($coreFacilities ?? [])->values()])
 
+            @include('partials.request-form.equipment', ['step' => '03'])
+
             {{-- Purpose + Noted by --}}
             <div class="pk-step">
-                <span class="pk-step-num">03</span>
+                <span class="pk-step-num">04</span>
                 <div>
                     <h2>Purpose &amp; signatory</h2>
                     <p class="pk-step-intro">Tell GSU what the event is, then choose the Dean or Program Head who will note your request.</p>
@@ -97,8 +99,6 @@
                     </div>
                 </div>
             </div>
-
-            @include('partials.request-form.equipment', ['step' => '04'])
 
             @include('partials.request-form.documents', ['step' => '05'])
 

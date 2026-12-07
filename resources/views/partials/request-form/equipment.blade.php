@@ -39,18 +39,22 @@ $equipmentIcons = [
         <div class="eq-grid">
             @foreach($equipmentFields as $name => $label)
                 <div class="eq-tile" data-field="{{ $name }}">
+                    {{-- Same layout as a venue card: name left, count right, controls along the bottom --}}
                     <div class="eq-head">
-                        <span class="eq-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{!! $equipmentIcons[$name] !!}</svg></span>
-                        <label for="{{ $name }}" class="eq-name">{{ $label }}</label>
+                        <div class="eq-title">
+                            <span class="eq-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{!! $equipmentIcons[$name] !!}</svg></span>
+                            <label for="{{ $name }}" class="eq-name">{{ $label }}</label>
+                        </div>
+                        <div class="eq-qty">
+                            <input type="number" class="eq-count" name="{{ $name }}" id="{{ $name }}" min="0" inputmode="numeric" value="{{ old($name, 0) }}" data-label="{{ $label }}">
+                            <span class="eq-unit" aria-hidden="true">qty</span>
+                        </div>
                     </div>
                     <div class="eq-ctrl">
+                        <button type="button" class="eq-step" onclick="adjustQty('{{ $name }}', -10)" aria-label="{{ $label }} minus 10">&minus;10</button>
                         <button type="button" class="eq-round" onclick="adjustQty('{{ $name }}', -1)" aria-label="{{ $label }} minus 1">&minus;</button>
-                        <input type="number" class="eq-count" name="{{ $name }}" id="{{ $name }}" min="0" inputmode="numeric" value="{{ old($name, 0) }}" data-label="{{ $label }}">
                         <button type="button" class="eq-round" onclick="adjustQty('{{ $name }}', 1)" aria-label="{{ $label }} plus 1">+</button>
-                    </div>
-                    <div class="eq-more">
-                        <button type="button" onclick="adjustQty('{{ $name }}', -10)" aria-label="{{ $label }} minus 10">&minus;10</button>
-                        <button type="button" onclick="adjustQty('{{ $name }}', 10)" aria-label="{{ $label }} plus 10">+10</button>
+                        <button type="button" class="eq-step" onclick="adjustQty('{{ $name }}', 10)" aria-label="{{ $label }} plus 10">+10</button>
                     </div>
                 </div>
             @endforeach

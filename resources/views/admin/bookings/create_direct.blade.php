@@ -94,9 +94,11 @@
 
             @include('partials.request-form.venues', ['step' => '02', 'scheduleStep' => 1, 'facilities' => collect($facilities)])
 
+            @include('partials.request-form.equipment', ['step' => '03'])
+
             {{-- Requester + purpose (same fields as before, restyled) --}}
             <div class="pk-step">
-                <span class="pk-step-num">03</span>
+                <span class="pk-step-num">04</span>
                 <div>
                     <h2>Requester &amp; purpose</h2>
                     <p class="pk-step-intro">Who this urgent booking is for and why.</p>
@@ -124,8 +126,6 @@
                     </div>
                 </div>
             </div>
-
-            @include('partials.request-form.equipment', ['step' => '04'])
 
             <div class="pk-form-actions">
                 <a href="{{ route('admin.bookings.index') }}" class="pk-btn-outline">Cancel</a>

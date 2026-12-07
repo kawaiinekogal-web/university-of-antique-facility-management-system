@@ -54,7 +54,7 @@
                     </div>
                 </div>
                 <section class="daily-schedules" id="daily-schedule-container" aria-label="Schedule for each event day" hidden>
-                    <p class="daily-schedules-intro">Set the venues, times and equipment separately for each day.</p>
+                    <p class="daily-schedules-intro">Set up Day 1. The other days copy it automatically; use <strong>Edit this day</strong> for any day with different venues, times or equipment.</p>
                     <div class="daily-schedule-list" id="daily-schedule-cards"></div>
                 </section>
                 <div id="time-availability" class="time-availability is-neutral" role="status" aria-live="polite" data-conflict="false">

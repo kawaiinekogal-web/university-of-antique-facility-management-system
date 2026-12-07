@@ -435,6 +435,24 @@ function adjustQty(fieldId, delta) {
             .filter(schedule => schedule && schedule.date)
             .map(schedule => [schedule.date, schedule]));
         let bookingsByDate = new Map();
+        // Days after the first copy Day 1 unless the guest chooses "Edit this day"
+        const customDates = new Set();
+        const comparable = schedule => JSON.stringify(Object.entries(schedule || {})
+            .filter(([key]) => key !== 'date')
+            .map(([key, value]) => [key, Array.isArray(value) ? value.map(v => (typeof v === 'object' ? v : String(v))) : String(value ?? '')])
+            .sort(([a], [b]) => a.localeCompare(b)));
+        {
+            const oldDays = Array.from(oldByDate.values());
+            oldDays.slice(1).forEach(schedule => {
+                if (comparable(schedule) !== comparable(oldDays[0])) customDates.add(schedule.date);
+            });
+        }
+        const to12h = value => {
+            const [h, m] = String(value || '').split(':').map(Number);
+            if (Number.isNaN(h) || Number.isNaN(m)) return '';
+            return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+        };
+        const shortDate = date => new Date(date + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
         const setGlobalInputs = enabled => globalControls.forEach(({ input, disabled }) => {
             input.disabled = enabled ? disabled : true;
@@ -468,9 +486,11 @@ function adjustQty(fieldId, delta) {
         };
 
         function readCurrentSchedules() {
-            return new Map(Array.from(cardList.querySelectorAll('.daily-schedule-card')).map(card => {
+            return new Map(Array.from(cardList.querySelectorAll('.daily-schedule-card')).map(card => [card.dataset.date, readCard(card)]));
+        }
+        function readCard(card) {
                 const index = card.dataset.scheduleIndex;
-                return [card.dataset.date, {
+                return {
                     date: card.dataset.date,
                     start_time: card.querySelector(`[name="daily_schedules[${index}][start_time]"]`)?.value || '',
                     end_time: card.querySelector(`[name="daily_schedules[${index}][end_time]"]`)?.value || '',
@@ -483,11 +503,10 @@ function adjustQty(fieldId, delta) {
                         name: row.querySelector('input[type="text"]')?.value || '',
                         qty: row.querySelector('input[type="number"]')?.value || '1',
                     })).filter(row => row.name.trim()),
-                }];
-            }));
+                };
         }
 
-        function createCard(date, index, saved, defaults) {
+        function createCard(date, index, saved, defaults, linked = false) {
             const card = document.createElement('section');
             card.className = 'daily-schedule-card';
             card.dataset.date = date;
@@ -654,8 +673,109 @@ function adjustQty(fieldId, delta) {
             venueGroup.addEventListener('change', () => {
                 venueError.hidden = venueGroup.querySelector('input[type="checkbox"]:checked') !== null;
             });
+
+            // Header (day number + date + action) above a body that collapses while the day copies Day 1
+            const body = document.createElement('div');
+            body.className = 'daily-card-body';
+            Array.from(card.children).filter(child => child !== heading).forEach(child => body.appendChild(child));
+            const head = document.createElement('div');
+            head.className = 'daily-card-head';
+            const title = document.createElement('div');
+            title.className = 'daily-card-title';
+            const badge = document.createElement('span');
+            badge.className = 'daily-card-badge';
+            badge.textContent = `Day ${index + 1}`;
+            title.append(badge, heading);
+            head.appendChild(title);
+            card.append(head, body);
+
+            if (index === 0) {
+                card.classList.add('is-main');
+                const note = document.createElement('p');
+                note.className = 'daily-card-note';
+                note.textContent = 'The other days copy this schedule unless you edit them.';
+                head.appendChild(note);
+            } else {
+                const toggle = document.createElement('button');
+                toggle.type = 'button';
+                toggle.className = 'pk-btn-outline daily-card-toggle';
+                toggle.dataset.dailyToggle = '';
+                head.appendChild(toggle);
+                if (linked) {
+                    card.classList.add('is-linked');
+                    body.hidden = true;
+                    toggle.textContent = 'Edit this day';
+                    toggle.setAttribute('aria-label', `Edit ${formatDate(date)} separately`);
+                    const values = readCard(card);
+                    const venueNames = venueOptions.filter(v => values.facility_ids.map(String).includes(String(v.id))).map(v => v.name);
+                    const same = document.createElement('p');
+                    same.className = 'daily-card-same';
+                    const time = values.start_time && values.end_time ? `${to12h(values.start_time)} – ${to12h(values.end_time)}` : 'Time not set yet';
+                    same.textContent = `Same as Day 1 · ${time} · ${venueNames.join(', ') || 'No venue yet'}`;
+                    head.after(same);
+                    // A copy is checked through Day 1; no duplicate errors for hidden fields
+                    body.querySelectorAll('input').forEach(field => { field.required = false; field.removeAttribute('min'); field.removeAttribute('max'); });
+                } else {
+                    toggle.textContent = 'Use Day 1 schedule';
+                    toggle.setAttribute('aria-label', `Make ${formatDate(date)} the same as Day 1`);
+                }
+            }
             return card;
         }
+
+        // Rebuild every copied day from Day 1 (keeps their position and names)
+        function syncLinked() {
+            const cards = Array.from(cardList.querySelectorAll('.daily-schedule-card'));
+            if (cards.length < 2) return;
+            const main = readCard(cards[0]);
+            cards.slice(1).filter(card => !customDates.has(card.dataset.date)).forEach(card => {
+                card.replaceWith(createCard(card.dataset.date, Number(card.dataset.scheduleIndex), main, {}, true));
+            });
+            updateToolbar();
+        }
+        const toolbar = document.createElement('div');
+        toolbar.className = 'daily-toolbar';
+        const resetAll = document.createElement('button');
+        resetAll.type = 'button';
+        resetAll.className = 'pk-btn-outline';
+        resetAll.textContent = 'Use Day 1 for all days';
+        toolbar.appendChild(resetAll);
+        cardList.before(toolbar);
+        function updateToolbar() {
+            const edited = Array.from(cardList.querySelectorAll('.daily-schedule-card:not(.is-main):not(.is-linked)')).length;
+            toolbar.hidden = edited === 0;
+        }
+        resetAll.addEventListener('click', () => {
+            customDates.clear();
+            syncLinked();
+            cardList.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        // Typing in Day 1 updates the copies before the form's own listeners (prices, summary) run
+        const fromMain = event => event.target.closest('.daily-schedule-card.is-main');
+        cardList.addEventListener('input', event => { if (fromMain(event)) syncLinked(); });
+        cardList.addEventListener('change', event => { if (fromMain(event)) syncLinked(); });
+        cardList.addEventListener('click', event => {
+            if (event.target.closest('.daily-add-other, .daily-remove-other') && fromMain(event)) { syncLinked(); return; }
+            const toggle = event.target.closest('[data-daily-toggle]');
+            if (!toggle) return;
+            const card = toggle.closest('.daily-schedule-card');
+            const date = card.dataset.date;
+            const index = Number(card.dataset.scheduleIndex);
+            let next;
+            if (card.classList.contains('is-linked')) {
+                customDates.add(date);
+                next = createCard(date, index, readCard(card), {}, false);
+                card.replaceWith(next);
+                next.querySelector('.daily-card-body input:not([type="hidden"])')?.focus();
+            } else {
+                customDates.delete(date);
+                next = createCard(date, index, readCard(cardList.querySelector('.daily-schedule-card.is-main')), {}, true);
+                card.replaceWith(next);
+                next.querySelector('[data-daily-toggle]')?.focus();
+            }
+            updateToolbar();
+            cardList.dispatchEvent(new Event('input', { bubbles: true }));
+        });
 
         function render(days) {
             const dates = days.map(day => day.date).filter(Boolean);
@@ -690,10 +810,15 @@ function adjustQty(fieldId, delta) {
                 ...Object.fromEntries(equipmentOptions.map(option => [option.field, option.value])),
                 other_equipment: sourceOtherEquipment,
             };
+            let main = null;
             dates.forEach((date, index) => {
                 const saved = existing.get(date) || oldByDate.get(date) || {};
-                cardList.appendChild(createCard(date, index, saved, defaults));
+                const linked = index > 0 && !customDates.has(date);
+                const card = createCard(date, index, linked ? main : saved, defaults, linked);
+                cardList.appendChild(card);
+                if (index === 0) main = readCard(card);
             });
+            updateToolbar();
             form.dispatchEvent(new Event('form:fields-ready'));
             cardList.dispatchEvent(new Event('input', { bubbles: true }));
         }

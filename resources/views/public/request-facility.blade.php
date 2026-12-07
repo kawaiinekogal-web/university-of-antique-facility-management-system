@@ -74,8 +74,25 @@
                             <p class="pk-help" id="contact-number-help">Numbers only, in the format 09XX-XXX-XXXX.</p>
                         </div>
                         <div class="pk-field u-grid-full">
-                            <label class="pk-label" for="email">Email Address <span class="pk-req">*</span></label>
-                            <input type="email" name="email" id="email" required maxlength="160" autocomplete="email" class="pk-input" value="{{ old('email') }}" placeholder="name@example.com" aria-describedby="email-help" @error('email') aria-invalid="true" @enderror>
+                            @php
+                                // Email is typed as name + provider; the hidden #email field is what gets submitted
+                                $emailProviders = ['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com'];
+                                [$emailUser, $emailDomain] = array_pad(explode('@', (string) old('email'), 2), 2, '');
+                                $emailOther = $emailDomain !== '' && !in_array(strtolower($emailDomain), $emailProviders, true);
+                            @endphp
+                            <label class="pk-label" for="email_user">Email Address <span class="pk-req">*</span></label>
+                            <input type="hidden" name="email" id="email" value="{{ old('email') }}">
+                            <div class="pr-email-split">
+                                <input type="text" id="email_user" required maxlength="100" pattern="[A-Za-z0-9._%+\-]+" title="Enter the part before the @, like juan.delacruz." autocomplete="username" autocapitalize="none" spellcheck="false" class="pk-input" value="{{ $emailUser }}" placeholder="juan.delacruz" aria-describedby="email-help" @error('email') aria-invalid="true" @enderror>
+                                <span class="pr-email-at" aria-hidden="true">@</span>
+                                <select id="email_domain" class="pk-input" aria-label="Email provider">
+                                    @foreach ($emailProviders as $provider)
+                                        <option value="{{ $provider }}" @selected(strtolower($emailDomain) === $provider)>{{ $provider }}</option>
+                                    @endforeach
+                                    <option value="other" @selected($emailOther)>Other…</option>
+                                </select>
+                                <input type="text" id="email_domain_other" maxlength="60" pattern="[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)+" title="Enter the email provider, like ua.edu.ph." autocapitalize="none" spellcheck="false" class="pk-input pr-email-other" value="{{ $emailOther ? $emailDomain : '' }}" placeholder="e.g., ua.edu.ph" aria-label="Other email provider" @unless ($emailOther) hidden disabled @endunless>
+                            </div>
                             @error('email')<p class="pr-err">{{ $message }}</p>@enderror
                             <p class="pk-help" id="email-help">GSU will use this email to reach you about this request and your payment. You'll confirm it with a code on the last step.</p>
                         </div>
@@ -103,9 +120,11 @@
                 'facilities' => collect($coreFacilities ?? [])->values(),
             ])
 
+            @include('partials.request-form.equipment', ['step' => '04'])
+
             {{-- Purpose + certification + Noted by --}}
             <div class="pk-step">
-                <span class="pk-step-num">04</span>
+                <span class="pk-step-num">05</span>
                 <div>
                     <h2>Purpose &amp; certification</h2>
                     <p class="pk-step-intro">Tell GSU what the event is, confirm the use of the venue and name your immediate head.</p>
@@ -134,8 +153,6 @@
                     </div>
                 </div>
             </div>
-
-            @include('partials.request-form.equipment', ['step' => '05'])
 
             {{-- Payment receipt + supporting documents --}}
             <div class="pk-step">
@@ -204,17 +221,48 @@
     const button = document.getElementById('email-code-button');
     const verifyButton = document.getElementById('email-code-verify');
     const codeInput = document.getElementById('email_verification_code');
+    const emailUser = document.getElementById('email_user');
+    const emailDomain = document.getElementById('email_domain');
+    const emailOther = document.getElementById('email_domain_other');
+    // Build the submitted address from name + provider ("Other…" uses the typed provider)
+    function syncEmail() {
+        const isOther = emailDomain.value === 'other';
+        emailOther.hidden = emailOther.disabled = !isOther;
+        emailOther.required = isOther;
+        const user = emailUser.value.trim(), domain = (isOther ? emailOther.value : emailDomain.value).trim().replace(/^@/, '');
+        email.value = user && domain ? `${user}@${domain}` : '';
+    }
+    // Typing "@" jumps to the provider; pasting or autofilling a whole address splits it into name + provider
+    emailUser.addEventListener('input', () => {
+        const at = emailUser.value.indexOf('@');
+        if (at !== -1) {
+            const domain = emailUser.value.slice(at + 1).trim().toLowerCase();
+            emailUser.value = emailUser.value.slice(0, at);
+            if (domain) {
+                const known = [...emailDomain.options].some((o) => o.value === domain);
+                emailDomain.value = known ? domain : 'other';
+                if (!known) emailOther.value = domain;
+            } else {
+                emailDomain.focus();
+            }
+        }
+        emailUser.removeAttribute('aria-invalid');
+        syncEmail();
+    });
+    emailDomain.addEventListener('change', () => { syncEmail(); if (emailDomain.value === 'other') emailOther.focus(); });
+    emailOther.addEventListener('input', syncEmail);
+    syncEmail();
     // A code can only go to a complete address; say what's wrong instead of sending a bad request
     function emailReady() {
-        email.value = email.value.trim();
-        if (email.value && email.checkValidity()) return true;
-        status.textContent = email.value ? 'Enter a complete email address, like name@example.com.' : 'Enter your email address first.';
+        syncEmail();
+        const bad = [emailUser, emailOther].find((f) => !f.disabled && (!f.value.trim() || !f.checkValidity()));
+        if (!bad && email.value) return true;
+        status.textContent = emailUser.value.trim() ? 'Enter a complete email address, like juan.delacruz@gmail.com.' : 'Enter your email address first.';
         status.style.color = '#b91c1c';
-        email.setAttribute('aria-invalid', 'true');
-        email.focus();
+        (bad || emailUser).setAttribute('aria-invalid', 'true');
+        (bad || emailUser).focus();
         return false;
     }
-    email.addEventListener('input', () => email.removeAttribute('aria-invalid'));
     button?.addEventListener('click', async function () {
         status.style.color = '';
         if (!emailReady()) return;
@@ -291,8 +339,14 @@ const form = document.getElementById('rental-form');
 const organizationField = document.getElementById('organization');
 const organizationNa = document.getElementById('organization-na');
 const organizationNaValue = document.getElementById('organization-na-value');
+const organizationPlaceholder = organizationField.placeholder;
+let organizationTyped = '';
 function syncOrganizationField() {
     const notApplicable = organizationNa.checked;
+    // Greyed out and showing "Not applicable"; what was typed comes back if the box is unticked
+    if (notApplicable && !organizationField.disabled) { organizationTyped = organizationField.value; organizationField.value = ''; }
+    if (!notApplicable && organizationField.disabled) organizationField.value = organizationTyped;
+    organizationField.placeholder = notApplicable ? 'Not applicable — booking as an individual' : organizationPlaceholder;
     organizationField.disabled = notApplicable;
     organizationField.required = !notApplicable;
     organizationNaValue.disabled = !notApplicable;
