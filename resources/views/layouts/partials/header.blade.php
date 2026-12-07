@@ -15,7 +15,6 @@
                 <a class="nav-link" href="{{ route('public.guest') }}">Guest access</a>
                 <a class="nav-link" href="{{ route('public.rates') }}">Venue rates</a>
                 <a class="nav-link" href="{{ route('home') }}#track">Track a request</a>
-                <a class="nav-link" href="{{ route('home') }}#about">About</a>
             </nav>
         </details>
         <div class="nav-actions">
@@ -36,9 +35,6 @@
                     <button type="submit" class="btn-solid">Sign out</button>
                 </form>
             @endauth
-            @guest
-                <a href="{{ route('login') }}" class="btn-ghost">Staff log in</a>
-            @endguest
         </div>
     </div>
 </header>
