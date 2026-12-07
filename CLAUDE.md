@@ -4,8 +4,7 @@ Laravel (PHP) backend, Blade frontend, MySQL database, deployed on a LEMP stack.
 
 ## Scope
 
-- No directory is off-limits, including `legacy/` and `laravel_app/`.
-- Make changes across the frontend and backend as needed to fulfill the user's request.
+- Follow [RULES.md](RULES.md): frontend/UI only, never change the backend.
 
 ## UI Conventions
 
