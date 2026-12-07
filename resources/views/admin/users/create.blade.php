@@ -87,11 +87,13 @@
                             <input type="text" name="last_name" id="last_name" required maxlength="120" pattern="\p{L}+([ '’\-]\p{L}+)*" title="Use letters, spaces, hyphens, or apostrophes only." class="pk-input" value="{{ old('last_name', $editUser?->last_name) }}" autocomplete="family-name">
                             @error('last_name')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
-                        @include('layouts.partials.contact-number-input', ['value' => old('contact_number', $editUser?->contact_number)])
-                        <div class="pk-field" style="grid-column: 1 / -1;">
+                        <div class="pk-field">
                             <label for="email" class="pk-label">Email <span class="pk-req">*</span></label>
-                            <input type="email" name="email" id="email" required class="pk-input" value="{{ old('email', $editUser?->email) }}" autocomplete="off">
+                            <input type="email" name="email" id="email" required class="pk-input" value="{{ old('email', $editUser?->email) }}" autocomplete="off" placeholder="name@example.com">
+                            <p class="pk-help">The sign-in link is sent here.</p>
+                            @error('email')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
+                        @include('layouts.partials.contact-number-input', ['value' => old('contact_number', $editUser?->contact_number)])
                     </div>
                 </div>
             </div>
@@ -100,7 +102,14 @@
                 <span class="ucf-num">02</span>
                 <div>
                     <h2>{{ $editing ? 'Password' : 'Secure account setup' }}</h2>
-                    <p class="ucf-intro">{{ $editing ? 'Use 8–94 characters with uppercase and lowercase letters and at least one special character. Leave blank to keep the current password.' : 'The user will receive a private email link to verify their email and set a password only they know.' }}</p>
+                    @if ($editing)
+                        <p class="ucf-intro">Use 8–94 characters with uppercase and lowercase letters and at least one special character. Leave blank to keep the current password.</p>
+                    @else
+                        <div class="ucf-note">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+                            <p>No password needed. The user gets a private email link to verify their address and set a password only they know.</p>
+                        </div>
+                    @endif
                     @if ($editing)
                     <div class="ucf-fields ucf-password-fields">
                         <div class="pk-field">
@@ -175,7 +184,8 @@
                         <p class="pk-help">Shown on the Admin team list.</p>
                     </div>
 
-                    <div id="college-field" class="pk-field ucf-unit hidden">
+                    <div id="college-field" class="ucf-unit ucf-fields hidden">
+                        <div class="pk-field">
                         <label for="college_id" class="pk-label">College <span class="pk-req">*</span></label>
                         <select name="college_id" id="college_id" class="pk-input" required>
                             <option value="">Choose a college</option>
@@ -185,29 +195,37 @@
                             @endforeach
                         </select>
                         <input type="hidden" name="college_name" id="college_name" value="{{ old('college_name', $editUser?->college_name) }}">
-                        <label for="college_id_display" class="pk-label">College ID</label>
-                        <input type="text" id="college_id_display" readonly class="pk-input" value="{{ old('college_id', $editUser?->college_id) }}">
-                        <label for="college_name_display" class="pk-label">College name</label>
-                        <input type="text" id="college_name_display" readonly class="pk-input" value="{{ old('college_name', $editUser?->college_name) }}" placeholder="Select a college">
-                        <p class="pk-help">The college page manages the approved college list used here for College Staff accounts.</p>
-                        <a class="ul-text-link" href="{{ route('admin.colleges.index') }}">Manage colleges</a>
+                        <p class="pk-help">Not listed? <a class="ul-text-link" href="{{ route('admin.colleges.index') }}">Manage colleges</a></p>
                         @error('college_id')<p class="pk-error">{{ $message }}</p>@enderror
-
+                        </div>
+                        <div class="pk-field">
                         <label for="college_position" class="pk-label">Department / Position</label>
                         <input type="text" name="position" id="college_position" maxlength="120" class="pk-input"
                                value="{{ old('position', $editUser?->role === 'college_staff' ? $editUser?->position : '') }}" placeholder="e.g., Dean, Department Head, or College Admin">
-                        <p class="pk-help">Set the position to “College Admin” to assign the single account that can manage staff for this college. Only GSU admins can assign or change this designation.</p>
+                        <p class="pk-help">“College Admin” makes this the one account that manages the college's staff.</p>
                         @error('position')<p class="pk-error">{{ $message }}</p>@enderror
+                        </div>
+                        <div class="pk-field">
+                        <label for="college_id_display" class="pk-label">College ID</label>
+                        <input type="text" id="college_id_display" readonly class="pk-input" value="{{ old('college_id', $editUser?->college_id) }}" placeholder="Filled from the college">
+                        </div>
+                        <div class="pk-field">
+                        <label for="college_name_display" class="pk-label">College name</label>
+                        <input type="text" id="college_name_display" readonly class="pk-input" value="{{ old('college_name', $editUser?->college_name) }}" placeholder="Filled from the college">
+                        </div>
                     </div>
 
-                    <div id="org-field" class="pk-field ucf-unit hidden">
-                        <label for="organization_name" class="pk-label">Organization Name</label>
-                        <input type="text" name="organization_name" id="organization_name" class="pk-input" value="{{ old('organization_name', $editUser?->organization_name) }}">
-
-                        <label for="org_position" class="pk-label">Position</label>
-                        <input type="text" name="position" id="org_position" maxlength="120" class="pk-input"
-                               value="{{ old('position', $editUser?->role === 'org_staff' ? $editUser?->position : '') }}" placeholder="e.g., Governor, President, Secretary">
-                        @error('position')<p class="pk-error">{{ $message }}</p>@enderror
+                    <div id="org-field" class="ucf-unit ucf-fields hidden">
+                        <div class="pk-field">
+                            <label for="organization_name" class="pk-label">Organization name</label>
+                            <input type="text" name="organization_name" id="organization_name" class="pk-input" value="{{ old('organization_name', $editUser?->organization_name) }}" placeholder="e.g., Supreme Student Council">
+                        </div>
+                        <div class="pk-field">
+                            <label for="org_position" class="pk-label">Position</label>
+                            <input type="text" name="position" id="org_position" maxlength="120" class="pk-input"
+                                   value="{{ old('position', $editUser?->role === 'org_staff' ? $editUser?->position : '') }}" placeholder="e.g., Governor, President, Secretary">
+                            @error('position')<p class="pk-error">{{ $message }}</p>@enderror
+                        </div>
                     </div>
 
                     <div id="guest-field" class="pk-field ucf-unit hidden">
@@ -324,7 +342,7 @@
     }));
 
     function render() {
-        const name = $('name').value.trim();
+        const name = [$('name').value.trim(), $('last_name').value.trim()].filter(Boolean).join(' ');
         $('id-name').textContent = name || 'New user';
         $('id-email').textContent = $('email').value.trim() || 'email@example.com';
         $('id-avatar').textContent = name ? name.split(/\s+/).slice(0, 2).map(w => w[0].toUpperCase()).join('') : '?';

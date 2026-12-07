@@ -324,6 +324,9 @@
 [data-theme="dark"] .ucf-role span.ucf-role-desc { color: #918e8f; }
 [data-theme="dark"] .ucf-role label:hover { border-color: #a8a6aa; }
 [data-theme="dark"] .ucf-role input:checked + label { border-color: #d3d2d6; background-color: #29292c; }
+[data-theme="dark"] .ucf-note { border-color: #29292c; background-color: #1c1c1f; }
+[data-theme="dark"] .ucf-note svg { color: #bebdc1; }
+[data-theme="dark"] .ucf-note p { color: #d3d2d6; }
 [data-theme="dark"] .ucf-access-opt { border-color: #47464a; background-color: #141417; }
 [data-theme="dark"] .ucf-access-opt:hover { border-color: #a8a6aa; }
 [data-theme="dark"] .ucf-access-opt:has(input:checked) { border-color: #d3d2d6; background-color: #141417; }
