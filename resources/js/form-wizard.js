@@ -89,6 +89,82 @@ document.querySelectorAll('form[data-form-wizard]').forEach((form) => {
         if (errorIndex >= 0) active = steps[errorIndex];
     }
 
+    // Inline errors: a message under each invalid field plus a summary at the top of the step,
+    // instead of the browser's one-field-at-a-time bubble
+    const invalidIn = (step) => {
+        const seen = new Set();
+        return [...step.querySelectorAll('input, select, textarea')].filter((field) => {
+            if (field.disabled || field.type === 'hidden' || field.validity.valid) return false;
+            const key = field.type === 'radio' ? `radio:${field.name}` : field;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+    };
+    const labelOf = (field) => {
+        // A radio's own label is one option ("Yes"); the group is named by its legend
+        const legend = field.type === 'radio' ? field.closest('fieldset')?.querySelector('legend') : null;
+        const label = legend || (field.id && form.querySelector(`label[for="${field.id}"]`)) || field.closest('label') || field.closest('fieldset')?.querySelector('legend');
+        const text = label?.querySelector('.pk-label')?.textContent || label?.textContent || field.getAttribute('aria-label') || field.name;
+        return text.replace('*', '').replace(/\s+/g, ' ').trim();
+    };
+    const messageOf = (field) => {
+        if (field.validity.valueMissing) return field.type === 'radio' || field.tagName === 'SELECT' ? 'Choose an option.' : 'This field is required.';
+        if (field.validity.patternMismatch && field.title) return field.title;
+        return field.validationMessage;
+    };
+    const clearError = (field) => {
+        const noteId = (field.getAttribute('aria-describedby') || '').match(/\S+-wizard-error/);
+        if (noteId) document.getElementById(noteId[0])?.remove();
+        field.removeAttribute('aria-invalid');
+        field.setAttribute('aria-describedby', (field.getAttribute('aria-describedby') || '').replace(/\s*\S+-wizard-error/, '').trim());
+        if (!field.getAttribute('aria-describedby')) field.removeAttribute('aria-describedby');
+    };
+    const showErrors = (step, fields) => {
+        step.querySelectorAll('.form-wizard-field-error').forEach((note) => note.remove());
+        fields.forEach((field, index) => {
+            const id = `${field.id || field.name.replace(/\W+/g, '-')}-${index}-wizard-error`;
+            const note = document.createElement('p');
+            note.className = 'pk-error form-wizard-field-error';
+            note.id = id;
+            note.textContent = messageOf(field);
+            (field.closest('.pk-field') || field.parentElement).append(note);
+            field.setAttribute('aria-invalid', 'true');
+            field.setAttribute('aria-describedby', `${(field.getAttribute('aria-describedby') || '').replace(/\s*\S+-wizard-error/, '')} ${id}`.trim());
+        });
+        let summary = step.querySelector('.form-wizard-errors');
+        if (!summary) {
+            summary = document.createElement('div');
+            summary.className = 'pk-errors form-wizard-errors';
+            summary.setAttribute('role', 'alert');
+            const heading = step.querySelector('h2');
+            if (heading) heading.after(summary); else step.prepend(summary);
+        }
+        summary.innerHTML = '<strong></strong><ul class="form-errors-list"></ul>';
+        summary.querySelector('strong').textContent = fields.length === 1 ? 'Fix 1 field to continue:' : `Fix ${fields.length} fields to continue:`;
+        fields.forEach((field) => {
+            const link = document.createElement('a');
+            link.href = '#';
+            link.textContent = `${labelOf(field)}: ${messageOf(field)}`;
+            link.addEventListener('click', (event) => { event.preventDefault(); field.focus(); });
+            const item = document.createElement('li');
+            item.append(link);
+            summary.querySelector('ul').append(item);
+        });
+    };
+    // A fixed field drops its message straight away; the summary goes once the step is clean
+    const onFix = (event) => {
+        const field = event.target;
+        if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) return;
+        // A radio group's error sits on its first radio, not necessarily the one just picked
+        const target = field.type === 'radio' ? form.querySelector(`[name="${CSS.escape(field.name)}"][aria-invalid="true"]`) : field;
+        if (!target || target.getAttribute('aria-invalid') !== 'true' || !target.checkValidity()) return;
+        clearError(target);
+        if (!active.querySelector('.form-wizard-field-error')) active.querySelector('.form-wizard-errors')?.remove();
+    };
+    form.addEventListener('input', onFix);
+    form.addEventListener('change', onFix);
+
     progress.addEventListener('click', (event) => {
         const button = event.target.closest('[data-wizard-step]');
         if (button && !button.disabled) setStep(steps[Number(button.dataset.wizardStep)], true);
@@ -96,15 +172,14 @@ document.querySelectorAll('form[data-form-wizard]').forEach((form) => {
     back.addEventListener('click', () => setStep(live()[live().indexOf(active) - 1], true));
     next.addEventListener('click', () => {
         const currentStep = active;
-        const invalidField = [...currentStep.querySelectorAll('input, select, textarea')]
-            .find((field) => !field.disabled && field.type !== 'hidden' && !field.validity.valid);
-        if (invalidField) {
-            invalidField.setAttribute('aria-invalid', 'true');
-            invalidField.focus({ preventScroll: true });
-            invalidField.reportValidity();
-            invalidField.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const invalidFields = invalidIn(currentStep);
+        if (invalidFields.length) {
+            showErrors(currentStep, invalidFields);
+            invalidFields[0].focus({ preventScroll: true });
+            invalidFields[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
+        currentStep.querySelector('.form-wizard-errors')?.remove();
 
         const venueBoxes = currentStep.querySelectorAll('input[name="facility_ids[]"]');
         if (venueBoxes.length && ![...venueBoxes].some((checkbox) => checkbox.checked)) {

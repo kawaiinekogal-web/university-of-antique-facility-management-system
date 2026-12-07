@@ -32,8 +32,8 @@
           <div class="cal-nav-pair">
 
             {{-- Navigation uses dynamic route parameter --}}
-            <a href="{{ route($baseRoute, [...($calendarRouteParams ?? []), 'month' => $prevMonth]) }}#calendar" class="cal-nav-btn" title="Previous month">&#8249;</a>
-            <a href="{{ route($baseRoute, [...($calendarRouteParams ?? []), 'month' => $nextMonth]) }}#calendar" class="cal-nav-btn" title="Next month">&#8250;</a>
+            <a href="{{ route($baseRoute, [...($calendarRouteParams ?? []), 'month' => $prevMonth]) }}#calendar" class="cal-nav-btn" title="Previous month" aria-label="Previous month">&#8249;</a>
+            <a href="{{ route($baseRoute, [...($calendarRouteParams ?? []), 'month' => $nextMonth]) }}#calendar" class="cal-nav-btn" title="Next month" aria-label="Next month">&#8250;</a>
 
           </div>
         </div>
@@ -68,6 +68,11 @@
             @php $cursor->addDay() @endphp
           @endwhile
         </div>
+        <ul class="cal-legend" aria-label="Calendar key">
+          <li><span class="cal-legend-swatch is-today" aria-hidden="true"></span>Today</li>
+          <li><span class="cal-legend-swatch is-booked" aria-hidden="true"></span>Has reservations</li>
+          <li><span class="cal-legend-swatch is-free" aria-hidden="true"></span>No reservations yet</li>
+        </ul>
       </div>
 
       {{-- Reservations (today + upcoming combined) --}}

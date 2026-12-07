@@ -178,7 +178,7 @@
 
         {{-- Print-only footer: venue summary chart, rental total, signatories --}}
         @php
-            $summaryLabel = $period === 'monthly' ? \Carbon\Carbon::create($year, $month, 1)->format('F, Y') : $periodLabel;
+            $summaryLabel = $period === 'monthly' ? \Carbon\Carbon::create($year, $month, 1)->format('F Y') : $periodLabel;
         @endphp
         <div class="records-print-summary">
             <h3>Summary of Venues/Facilities Utilized as of {{ $summaryLabel }}</h3>
@@ -258,12 +258,14 @@ const monthlyTrendData = {
     }]
 };
 
-new Chart(document.getElementById('monthlyTrendChart'), {
+const trendChart = new Chart(document.getElementById('monthlyTrendChart'), {
     type: 'line',
     data: monthlyTrendData,
+    plugins: [window.uaValueLabels],
     options: {
         responsive: true,
         maintainAspectRatio: false,
+        layout: { padding: { top: 18 } },
         plugins: {
             legend: {
                 display: false
@@ -315,7 +317,7 @@ const facilityLabels = @json($venueSummary->keys()->toArray());
 const facilityCounts = @json($venueSummary->values()->toArray());
 
 
-new Chart(document.getElementById('facilityUsageChart'), {
+const usageChart = new Chart(document.getElementById('facilityUsageChart'), {
     type: 'bar',
     data: {
         labels: facilityLabels,
@@ -329,9 +331,11 @@ new Chart(document.getElementById('facilityUsageChart'), {
             maxBarThickness: 40
         }]
     },
+    plugins: [window.uaValueLabels],
     options: {
         responsive: true,
         maintainAspectRatio: false,
+        layout: { padding: { top: 18 } },
         plugins: {
             legend: {
                 display: false
@@ -357,6 +361,24 @@ new Chart(document.getElementById('facilityUsageChart'), {
         }
     }
 });
+
+// Screen charts follow the theme: UA red in light, greys in dark (the print chart keeps its own colours)
+const chartThemes = {
+    light: { line: '#B01E27', fill: 'rgba(176, 30, 39, 0.08)', bar: '#B01E27', hover: '#6B1218', tick: '#5C4A47', grid: '#F5EEE8', value: '#3A0B0F' },
+    dark: { line: '#d3d2d6', fill: 'rgba(211, 210, 214, 0.08)', bar: '#a8a6aa', hover: '#f4f4f5', tick: '#a8a6aa', grid: '#29292c', value: '#e7e7ea' }
+};
+const themeCharts = () => {
+    const t = chartThemes[document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'];
+    Object.assign(trendChart.data.datasets[0], { borderColor: t.line, backgroundColor: t.fill, pointBackgroundColor: t.line });
+    Object.assign(usageChart.data.datasets[0], { backgroundColor: t.bar, hoverBackgroundColor: t.hover });
+    [trendChart, usageChart].forEach((chart) => {
+        Object.values(chart.options.scales).forEach((axis) => { axis.ticks.color = t.tick; axis.grid.color = t.grid; });
+        chart.options.plugins.legend.labels.color = t.value; // the value labels use this colour
+        chart.update();
+    });
+};
+themeCharts();
+document.addEventListener('ua-theme-change', themeCharts);
 });
 </script>
 @endsection

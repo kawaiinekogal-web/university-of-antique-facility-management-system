@@ -55,7 +55,7 @@
                 <tbody class="divide-y divide-slate-100">
                     @forelse ($logs as $log)
                         <tr class="align-top">
-                            <td class="whitespace-nowrap px-4 py-3 text-slate-600">{{ $log->created_at->format('Y-m-d H:i:s') }}</td>
+                            <td class="whitespace-nowrap px-4 py-3 text-slate-600">{{ $log->created_at->format('M j, Y · g:i:s A') }}</td>
                             <td class="px-4 py-3">
                                 <span class="font-medium text-slate-900">{{ $log->actor?->name ?? 'System / public' }}</span>
                                 @if ($log->actor?->email)<span class="block text-xs text-slate-500">{{ $log->actor->email }}</span>@endif

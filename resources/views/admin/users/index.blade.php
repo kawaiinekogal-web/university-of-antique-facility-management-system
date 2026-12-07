@@ -141,7 +141,7 @@
                                 </span>
                             </td>
                             <td><span class="usr-unit {{ $unit ? '' : 'is-empty' }}">{{ $unit ?? '-' }}</span></td>
-                            <td class="pk-nowrap">{{ $user->created_at?->format('M d, Y') ?? '-' }}</td>
+                            <td class="pk-nowrap">{{ $user->created_at?->format('M j, Y') ?? '-' }}</td>
                             <td class="usr-action-cell">
                                 <span class="usr-actions">
                                     <a href="{{ route('admin.users.edit', $user) }}" class="usr-btn" aria-label="Edit {{ $user->name }}">

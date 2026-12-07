@@ -48,6 +48,9 @@
         <h2 class="pk-section-title">My facility requests</h2>
         <a href="{{ route('org.requests.facilities.index') }}" class="pk-section-meta pk-section-link">View all →</a>
     </div>
+    @if ((int) ($facilitiesStats['total'] ?? 0) === 0)
+        @include('layouts.partials.first-request-empty', ['createUrl' => route('org.requests.facilities.create')])
+    @else
     <section class="cd-journey is-3" aria-label="Facility requests by status">
         @foreach ($journey as $i => $step)
             @php $count = $facilitiesStats[$step['key']] ?? 0; @endphp
@@ -70,6 +73,7 @@
             <p class="cd-step-hint">Not approved by GSU</p>
         </div>
     </section>
+    @endif
 
     <div class="cd-grid cd-grid--single">
         <section class="cd-card" aria-label="Quick access">

@@ -83,7 +83,7 @@
     <section class="gx-section gx-section--tint">
         <header class="gx-head">
             <p class="ua-eyebrow">How it works</p>
-            <h2>Four steps from idea to reserved venue</h2>
+            <h2>From idea to reserved venue</h2>
         </header>
         <ol class="gx-steps">
             <li>

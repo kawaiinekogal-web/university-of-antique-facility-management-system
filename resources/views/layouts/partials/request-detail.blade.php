@@ -10,7 +10,7 @@
         'pending'         => ['Pending review',         'is-warn'],
         'pending_payment' => ['Payment being verified', 'is-warn'],
         'approved'        => ['Approved',               'is-good'],
-        'reserved'        => ['Reserved',               'is-info'],
+        'reserved'        => ['Reserved',               'is-final'],
         'disapproved'     => ['Disapproved',            'is-bad'],
         'cancelled'       => ['Cancelled',              'is-neutral'],
     ];

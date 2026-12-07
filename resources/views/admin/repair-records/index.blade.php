@@ -148,8 +148,8 @@
                                 <td>{{ $ticket->requester?->name ?? 'Unknown' }}</td>
                                 <td>{{ $ticket->facility?->name ?? $ticket->facility_other ?? 'Facility removed' }}</td>
                                 <td><span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst(str_replace('_', ' ', $ticket->status)) }}</span></td>
-                                <td class="pk-nowrap">{{ $ticket->created_at->format('M d, Y') }}</td>
-                                <td class="pk-nowrap">{{ $ticket->completed_at?->format('M d, Y') ?? '–' }}</td>
+                                <td class="pk-nowrap">{{ $ticket->created_at->format('M j, Y') }}</td>
+                                <td class="pk-nowrap">{{ $ticket->completed_at?->format('M j, Y') ?? '–' }}</td>
                                 <td class="rr-print-hide">
                                     <a class="pk-row-link" href="{{ route('admin.maintenance-tickets.show', $ticket) }}">
                                         Review
@@ -173,30 +173,50 @@
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" defer></script>
 <script>
+// Legend stays centred: Chart.js 4.4 drops the last item of an end-aligned legend when it lands exactly on the right edge
 window.addEventListener('load', function () {
+    // Follow the theme: UA red (Received) + gold (Completed) in light, greys in dark, like the dashboard
+    const themes = {
+        light: { bars: ['#B01E27', '#E0AE00'], hover: ['#6B1218', '#8A6A00'], tick: '#5C4A47', tickY: '#7A6763', axis: '#EFE4DC', grid: '#F5EEE8', legend: '#3A0B0F', tip: '#4A0D11' },
+        dark: { bars: ['#d3d2d6', '#77767a'], hover: ['#ffffff', '#a8a6aa'], tick: '#d3d2d6', tickY: '#a8a6aa', axis: '#47464a', grid: '#29292c', legend: '#e7e7ea', tip: '#29292c' }
+    };
+    const t0 = themes[document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'];
     const bar = { borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: 'bottom', maxBarThickness: 22 };
-    new Chart(document.getElementById('repairRecordsChart'), {
+    const chart = new Chart(document.getElementById('repairRecordsChart'), {
         type: 'bar',
         data: {
             labels: @json($monthLabels),
             datasets: [
-                { label: 'Received', data: @json($months->pluck('total')->values()), backgroundColor: '#334155', hoverBackgroundColor: '#0f172a', ...bar },
-                { label: 'Completed', data: @json(array_values($completedByMonth)), backgroundColor: '#1baf7a', hoverBackgroundColor: '#14845c', ...bar }
+                { label: 'Received', data: @json($months->pluck('total')->values()), backgroundColor: t0.bars[0], hoverBackgroundColor: t0.hover[0], ...bar },
+                { label: 'Completed', data: @json(array_values($completedByMonth)), backgroundColor: t0.bars[1], hoverBackgroundColor: t0.hover[1], ...bar }
             ]
         },
+        plugins: [window.uaValueLabels],
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            layout: { padding: { top: 6 } },
             scales: {
-                x: { grid: { display: false }, border: { color: '#E5E5E5' }, ticks: { color: '#525252', font: { family: 'Inter', size: 12 } } },
-                y: { beginAtZero: true, grid: { color: '#F0F0F0' }, border: { display: false }, ticks: { precision: 0, color: '#737373', font: { family: 'Inter', size: 12 } } }
+                x: { grid: { display: false }, border: { color: t0.axis }, ticks: { color: t0.tick, font: { family: 'Inter', size: 12 } } },
+                y: { beginAtZero: true, grid: { color: t0.grid }, border: { display: false }, ticks: { precision: 0, color: t0.tickY, font: { family: 'Inter', size: 12 } } }
             },
             plugins: {
-                legend: { position: 'top', align: 'end', labels: { boxWidth: 10, boxHeight: 10, color: '#404040', font: { family: 'Inter', size: 12 } } },
-                tooltip: { backgroundColor: '#0f172a', padding: 10, cornerRadius: 8, titleFont: { family: 'Inter', weight: '600' }, bodyFont: { family: 'Inter' } }
+                legend: { position: 'top', align: 'center', labels: { boxWidth: 10, boxHeight: 10, color: t0.legend, font: { family: 'Inter', size: 12 } } },
+                tooltip: { backgroundColor: t0.tip, padding: 10, cornerRadius: 8, titleFont: { family: 'Inter', weight: '600' }, bodyFont: { family: 'Inter' } }
             }
         }
     });
+
+    const themeChart = () => {
+        const t = themes[document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'];
+        const { x, y } = chart.options.scales;
+        x.ticks.color = t.tick; x.border.color = t.axis; y.ticks.color = t.tickY; y.grid.color = t.grid;
+        chart.options.plugins.legend.labels.color = t.legend;
+        chart.options.plugins.tooltip.backgroundColor = t.tip;
+        chart.data.datasets.forEach((dataset, i) => { dataset.backgroundColor = t.bars[i]; dataset.hoverBackgroundColor = t.hover[i]; });
+        chart.update();
+    };
+    document.addEventListener('ua-theme-change', themeChart);
 });
 </script>
 @endsection

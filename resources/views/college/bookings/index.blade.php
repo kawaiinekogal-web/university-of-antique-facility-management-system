@@ -40,7 +40,7 @@
     </nav>
 
     <!-- Filter Form -->
-    <form method="GET" action="{{ route('college.bookings.index') }}" class="crsv-filter">
+    <form method="GET" action="{{ route('college.bookings.index') }}" class="crsv-filter" data-mobile-filters>
         @if ($currentStatus !== '')
             <input type="hidden" name="status" value="{{ $currentStatus }}">
         @endif
@@ -97,9 +97,9 @@
                                 <p class="crsv-time">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
                                     @if ($dayCount > 1)
-                                        {{ $booking->start_time->format($booking->start_time->year === $lastDay->start_time->year ? 'M j' : 'M j, Y') }} – {{ $lastDay->start_time->format('M j, Y') }} · {{ $booking->start_time->format('H:i') }} – {{ $booking->end_time->format('H:i') }} daily
+                                        {{ $booking->start_time->format($booking->start_time->year === $lastDay->start_time->year ? 'M j' : 'M j, Y') }} – {{ $lastDay->start_time->format('M j, Y') }} · {{ $booking->start_time->format('g:i A') }} – {{ $booking->end_time->format('g:i A') }} daily
                                     @else
-                                        {{ $booking->start_time->format('M d, Y') }} · {{ $booking->start_time->format('H:i') }} – {{ $booking->end_time->format('H:i') }}
+                                        {{ $booking->start_time->format('M j, Y') }} · {{ $booking->start_time->format('g:i A') }} – {{ $booking->end_time->format('g:i A') }}
                                     @endif
                                 </p>
                                 <p class="crsv-purpose">{{ Str::limit($booking->purpose ?? '-', 80) }}</p>

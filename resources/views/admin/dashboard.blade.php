@@ -46,7 +46,52 @@
     </div>
   </section>
 
-  {{-- KPI tiles double as shortcuts into their filtered work queues --}}
+  {{-- Work waiting on this user, each row opening its filtered list --}}
+  @php
+    $queue = [];
+    if ($showFacilities) {
+      $queue[] = ['count' => $facilitiesStats['pending'], 'title' => 'Requests to review', 'text' => 'Approve or disapprove submitted facility requests.', 'url' => route('admin.forms.facilities.index', ['status' => 'pending']), 'icon' => '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'];
+      $queue[] = ['count' => $facilitiesStats['pending_payment'], 'title' => 'Payments to follow up', 'text' => 'Approved guest requests waiting on or showing a payment receipt.', 'url' => route('admin.forms.facilities.index', ['status' => 'pending_payment']), 'icon' => '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>'];
+    }
+    if ($showRepair) {
+      $queue[] = ['count' => ($maintenanceStats['pending'] ?? 0) + ($maintenanceStats['notified'] ?? 0), 'title' => 'New repair requests', 'text' => 'Tickets received but not started yet.', 'url' => route('admin.maintenance-tickets.index'), 'icon' => '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4 2.5-2.5z"/>'];
+    }
+    $queueTotal = array_sum(array_column($queue, 'count'));
+  @endphp
+  <section class="dash-queue" aria-labelledby="dash-queue-title">
+    <div class="dash-queue-head">
+      <h2 id="dash-queue-title">Needs your action</h2>
+      <span>{{ $queueTotal === 0 ? 'Nothing waiting' : $queueTotal . ' ' . \Illuminate\Support\Str::plural('item', $queueTotal) . ' waiting' }}</span>
+    </div>
+    @if ($queueTotal === 0)
+      <p class="dash-queue-clear">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>
+        You're all caught up. New requests and tickets will show here.
+      </p>
+    @else
+      <ul class="dash-queue-list">
+        @foreach ($queue as $item)
+          <li class="dash-queue-item{{ $item['count'] === 0 ? ' is-clear' : '' }}">
+            <span class="dash-queue-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{!! $item['icon'] !!}</svg></span>
+            <span class="dash-queue-count">{{ $item['count'] }}</span>
+            <span class="dash-queue-text">
+              <strong>{{ $item['title'] }}</strong>
+              <span>{{ $item['text'] }}</span>
+            </span>
+            @if ($item['count'] > 0)
+              <a href="{{ $item['url'] }}" class="dash-queue-btn">Review<span class="u-sr-only"> {{ strtolower($item['title']) }}</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </a>
+            @else
+              <span class="dash-queue-done">Clear</span>
+            @endif
+          </li>
+        @endforeach
+      </ul>
+    @endif
+  </section>
+
+  {{-- KPI tiles double as shortcuts into their filtered lists; waiting work lives in the queue above --}}
   <section class="dash-stats" aria-label="Key figures">
     @if ($showFacilities)
       <a href="{{ route('admin.forms.facilities.index') }}" class="dash-stat is-dark">
@@ -54,22 +99,10 @@
         <span class="dash-stat-value">{{ $facilitiesStats['total'] }}</span>
         <span class="dash-stat-hint">All submitted requests</span>
       </a>
-      <a href="{{ route('admin.forms.facilities.index', ['status' => 'pending']) }}" class="dash-stat">
-        <span class="dash-stat-label">Awaiting approval</span>
-        <span class="dash-stat-value">{{ $facilitiesStats['pending'] }}</span>
-        <span class="dash-stat-hint">Pending review</span>
-      </a>
       <a href="{{ route('admin.forms.facilities.index', ['status' => 'reserved']) }}" class="dash-stat">
         <span class="dash-stat-label">Reserved</span>
         <span class="dash-stat-value">{{ $facilitiesStats['reserved'] }}</span>
         <span class="dash-stat-hint">Confirmed bookings</span>
-      </a>
-    @endif
-    @if ($showFacilities && ! $showRepair)
-      <a href="{{ route('admin.forms.facilities.index', ['status' => 'pending_payment']) }}" class="dash-stat">
-        <span class="dash-stat-label">Awaiting payment</span>
-        <span class="dash-stat-value">{{ $facilitiesStats['pending_payment'] }}</span>
-        <span class="dash-stat-hint">Receipts to verify</span>
       </a>
     @endif
     @if ($repairOnly)
@@ -123,7 +156,7 @@
     <!-- Facilities Requests Chart (Donut) -->
     <div class="dash-card">
       <div class="dash-card-head">
-        <h3>Facilities Requests Overview</h3>
+        <h2>Facilities Requests Overview</h2>
         <span>By status</span>
       </div>
       <div class="dash-chart">
@@ -140,7 +173,7 @@
     <!-- Reservations per month -->
     <div class="dash-card">
       <div class="dash-card-head">
-        <h3>Reservations per Month</h3>
+        <h2>Reservations per Month</h2>
         {!! $yearNav() !!}
       </div>
       <div class="dash-chart">
@@ -156,7 +189,7 @@
     <!-- Maintenance Tickets Chart -->
     <div class="dash-card">
       <div class="dash-card-head">
-        <h3>Repair &amp; Maintenance Overview</h3>
+        <h2>Repair &amp; Maintenance Overview</h2>
         <span>Tickets by status</span>
       </div>
       <div class="dash-chart">
@@ -170,7 +203,7 @@
     <!-- Repair tickets per month -->
     <div class="dash-card">
       <div class="dash-card-head">
-        <h3>Repair Requests per Month</h3>
+        <h2>Repair Requests per Month</h2>
         {!! $yearNav() !!}
       </div>
       <div class="dash-chart">
@@ -254,6 +287,9 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" defer></script>
 <script>
 window.addEventListener('load', function () {
+// Every bar on this page shows its count, so status reads without relying on colour (dark mode is greys)
+Chart.register(window.uaValueLabels);
+Chart.defaults.layout.padding = { top: 18 };
 const monthLabels = @json($monthLabels);
 // Shared look for the monthly bar charts (matches the ticket status chart below)
 const monthlyOptions = (legend) => ({
@@ -265,7 +301,7 @@ const monthlyOptions = (legend) => ({
     },
     plugins: {
         legend: legend
-            ? { display: true, position: 'top', align: 'end', labels: { boxWidth: 10, boxHeight: 10, color: '#404040', font: { family: 'Inter', size: 12 } } }
+            ? { display: true, position: 'top', align: 'center', labels: { boxWidth: 10, boxHeight: 10, color: '#404040', font: { family: 'Inter', size: 12 } } }
             : { display: false },
         tooltip: { backgroundColor: '#0f172a', padding: 10, cornerRadius: 8, titleFont: { family: 'Inter', weight: '600' }, bodyFont: { family: 'Inter' } }
     }
@@ -409,6 +445,36 @@ new Chart(maintenanceCtx, {
     }
 });
 @endif
+
+// Light-mode colours live in the configs above; dark mode swaps them in place (and back) on every theme change
+const chartThemes = {
+    // Light: UA red and gold. Donut runs gold (waiting) to deep maroon (Reserved); refused/unused stay pale
+    light: { tick: '#5C4A47', tickY: '#7A6763', axis: '#EFE4DC', grid: '#F5EEE8', legend: '#3A0B0F', bars: ['#B01E27', '#E0AE00'], hover: ['#6B1218', '#8A6A00'], tip: '#4A0D11',
+             donut: ['#F0C000', '#C98A00', '#B01E27', '#6B1218', '#E3B5B8', '#EFE4DC'], gap: '#ffffff', text: '#3A0B0F', total: '#3A0B0F', sub: '#7A6763' },
+    // Dark: lighter = further along (Reserved brightest), mirroring the light ramp. Closed outcomes stay
+    // mid-grey (not near-black) so every slice stands off the #141417 card
+    dark: { tick: '#d3d2d6', tickY: '#a8a6aa', axis: '#47464a', grid: '#29292c', legend: '#e7e7ea', bars: ['#d3d2d6', '#77767a'], hover: ['#ffffff', '#a8a6aa'],
+            donut: ['#a8a6aa', '#c4c3c7', '#e0dfe3', '#ffffff', '#77767a', '#5c5b5f'], gap: '#141417', tip: '#29292c', text: '#e7e7ea', total: '#f4f4f5', sub: '#a8a6aa' }
+};
+const themeCharts = () => {
+    const t = chartThemes[document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'];
+    Object.values(Chart.instances).forEach((chart) => {
+        const { x, y } = chart.options.scales;
+        x.ticks.color = t.tick; x.border.color = t.axis; y.ticks.color = t.tickY; y.grid.color = t.grid;
+        chart.options.plugins.legend.labels.color = t.legend;
+        chart.options.plugins.tooltip.backgroundColor = t.tip;
+        chart.data.datasets.forEach((dataset, i) => { dataset.backgroundColor = t.bars[i]; dataset.hoverBackgroundColor = t.hover[i]; });
+        chart.update();
+    });
+    const donut = document.getElementById('facilitiesChart3D');
+    if (donut && donut.data) {
+        Plotly.restyle(donut, { 'marker.colors': [t.donut], 'marker.line.color': t.gap, 'textfont.color': t.text });
+        const note = donut.layout.annotations && donut.layout.annotations[0];
+        Plotly.relayout(donut, Object.assign({ 'font.color': t.text }, note ? { 'annotations[0].text': note.text.replace(/color:#[0-9a-f]+/i, 'color:' + t.sub), 'annotations[0].font.color': t.total } : {}));
+    }
+};
+themeCharts();
+document.addEventListener('ua-theme-change', themeCharts);
 });
 </script>
 @endsection

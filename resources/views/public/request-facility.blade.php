@@ -44,7 +44,7 @@
         <dl class="pr-mast-meta">
             <div><dt>Form</dt><dd>GSU-FM-004 · Rev.0 / 03-26-26</dd></div>
             <div><dt>Ctrl. No.</dt><dd class="is-muted">Assigned after submission</dd></div>
-            <div><dt>Date of Application</dt><dd>{{ date('F d, Y') }}</dd></div>
+            <div><dt>Date of Application</dt><dd>{{ date('F j, Y') }}</dd></div>
         </dl>
     </div>
 
@@ -75,28 +75,9 @@
                         </div>
                         <div class="pk-field u-grid-full">
                             <label class="pk-label" for="email">Email Address <span class="pk-req">*</span></label>
-                            <div class="pr-email-row">
-                                <input type="text" name="email_local" id="email_local" required maxlength="80" autocomplete="email" class="pk-input" value="{{ old('email_local') }}" placeholder="Email name" aria-describedby="email-help">
-                                <select name="email_domain" id="email_domain" class="pk-input" aria-label="Email domain">
-                                    <option value="@gmail.com" @selected(old('email_domain', '@gmail.com') === '@gmail.com')>@gmail.com</option>
-                                    <option value="@yahoo.com" @selected(old('email_domain') === '@yahoo.com')>@yahoo.com</option>
-                                    <option value="@outlook.com" @selected(old('email_domain') === '@outlook.com')>@outlook.com</option>
-                                    <option value="@ua.edu.ph" @selected(old('email_domain') === '@ua.edu.ph')>@ua.edu.ph</option>
-                                </select>
-                            </div>
-                            <input type="hidden" name="email" id="email" value="{{ old('email') }}">
+                            <input type="email" name="email" id="email" required maxlength="160" autocomplete="email" class="pk-input" value="{{ old('email') }}" placeholder="name@example.com" aria-describedby="email-help" @error('email') aria-invalid="true" @enderror>
                             @error('email')<p class="pr-err">{{ $message }}</p>@enderror
-                            <p class="pk-help" id="email-help">GSU will use this email to reach you about this request and your payment.</p>
-                            <div class="pr-email-code">
-                                <button type="button" id="email-code-button" class="pk-btn-outline">Get code</button>
-                                <label for="email_verification_code">
-                                    <span class="pk-label">Verification code</span>
-                                    <input type="text" name="email_verification_code" id="email_verification_code" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" class="pk-input" placeholder="6-digit code" autocomplete="one-time-code">
-                                </label>
-                                <button type="button" id="email-code-verify" class="pk-btn-outline">Verify</button>
-                            </div>
-                            <p class="pk-help" id="email-code-status" aria-live="polite"></p>
-                            @error('email_verification_code')<p class="pr-err">{{ $message }}</p>@enderror
+                            <p class="pk-help" id="email-help">GSU will use this email to reach you about this request and your payment. You'll confirm it with a code on the last step.</p>
                         </div>
                     </div>
                     <div class="u-stack-14 u-mt-14">
@@ -176,6 +157,21 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
                         <span><strong>Note:</strong> This permit shall also serve as <strong>GATE PASS</strong> for the organizers.</span>
                     </div>
+                    {{-- Email check sits just before submit, so guests describe their request first --}}
+                    <div class="pk-field pr-email-confirm">
+                        <h3 class="pr-email-confirm-title">Confirm your email</h3>
+                        <p class="pk-help">We'll send a 6-digit code to the email from step 1. Enter it here before you submit.</p>
+                        <div class="pr-email-code">
+                            <button type="button" id="email-code-button" class="pk-btn-outline">Get code</button>
+                            <label for="email_verification_code">
+                                <span class="pk-label">Verification code <span class="pk-req">*</span></span>
+                                <input type="text" name="email_verification_code" id="email_verification_code" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" title="Enter the 6-digit code from your email." class="pk-input" placeholder="6-digit code" autocomplete="one-time-code" @error('email_verification_code') aria-invalid="true" @enderror>
+                            </label>
+                            <button type="button" id="email-code-verify" class="pk-btn-outline">Verify</button>
+                        </div>
+                        <p class="pk-help" id="email-code-status" aria-live="polite"></p>
+                        @error('email_verification_code')<p class="pr-err">{{ $message }}</p>@enderror
+                    </div>
                     <section class="pr-final-review" aria-labelledby="pr-final-review-title">
                         <h3 id="pr-final-review-title">Review your application</h3>
                         @include('partials.request-form.summary', ['label' => 'Final application summary'])
@@ -203,28 +199,25 @@
 
 <script>
 (function () {
-    const local = document.getElementById('email_local');
-    const domain = document.getElementById('email_domain');
     const email = document.getElementById('email');
     const status = document.getElementById('email-code-status');
     const button = document.getElementById('email-code-button');
     const verifyButton = document.getElementById('email-code-verify');
     const codeInput = document.getElementById('email_verification_code');
-    function syncEmail() {
-        const localPart = (local?.value || '').trim().replace(/@.*$/, '');
-        if (local) local.value = localPart;
-        email.value = localPart && domain ? localPart + domain.value : '';
+    // A code can only go to a complete address; say what's wrong instead of sending a bad request
+    function emailReady() {
+        email.value = email.value.trim();
+        if (email.value && email.checkValidity()) return true;
+        status.textContent = email.value ? 'Enter a complete email address, like name@example.com.' : 'Enter your email address first.';
+        status.style.color = '#b91c1c';
+        email.setAttribute('aria-invalid', 'true');
+        email.focus();
+        return false;
     }
-    local?.addEventListener('input', syncEmail);
-    domain?.addEventListener('change', syncEmail);
-    syncEmail();
+    email.addEventListener('input', () => email.removeAttribute('aria-invalid'));
     button?.addEventListener('click', async function () {
-        syncEmail();
-        if (!email.value) {
-            status.textContent = 'Enter an email name first.';
-            local?.focus();
-            return;
-        }
+        status.style.color = '';
+        if (!emailReady()) return;
         button.disabled = true;
         status.textContent = 'Sending verification code…';
         try {
@@ -246,13 +239,8 @@
         }
     });
     verifyButton?.addEventListener('click', async function () {
-        syncEmail();
         status.className = '';
-        if (!email.value) {
-            status.textContent = 'Enter an email name and request a code first.';
-            local?.focus();
-            return;
-        }
+        if (!emailReady()) return;
         if (!/^\d{6}$/.test(codeInput?.value || '')) {
             status.textContent = 'Enter the complete 6-digit code.';
             codeInput?.focus();
@@ -368,8 +356,18 @@ calculateTotal();
 document.getElementById('client_name').addEventListener('input', function () { document.getElementById('ga-rep').value = this.value; });
 
 // The estimate shown beside (and, on small screens, above Submit) follows the fee breakdown
+// A slim running line above the buttons keeps the estimate in view on every step, not just the review
+const running = document.createElement('p');
+running.className = 'pr-running';
+running.innerHTML = '<span>Estimated total</span><strong></strong><em></em>';
+form.querySelector('.pk-form-actions').before(running);
 function syncEstimate() {
-    document.getElementById('sum-total-review').textContent = document.getElementById('totalCell').textContent;
+    const total = document.getElementById('totalCell').textContent;
+    const venue = document.getElementById('facilityNameCell').textContent.trim();
+    const days = Number(document.getElementById('daysCell').textContent) || 1;
+    document.getElementById('sum-total-review').textContent = total;
+    running.querySelector('strong').textContent = total;
+    running.querySelector('em').textContent = venue && venue !== '-' ? `${venue} · ${days} ${days === 1 ? 'day' : 'days'}` : 'Pick a venue to see the estimate';
 }
 form.addEventListener('input', () => setTimeout(syncEstimate));
 form.addEventListener('change', () => setTimeout(syncEstimate));

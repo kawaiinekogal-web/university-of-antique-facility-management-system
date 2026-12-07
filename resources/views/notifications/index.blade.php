@@ -81,7 +81,7 @@
                             <div class="notif-body">
                                 <div class="notif-top">
                                     <h3 class="notif-title">{{ $notification->title }}</h3>
-                                    <time class="notif-time" datetime="{{ $notification->created_at->toIso8601String() }}" title="{{ $notification->created_at->format('M d, Y g:i A') }}">
+                                    <time class="notif-time" datetime="{{ $notification->created_at->toIso8601String() }}" title="{{ $notification->created_at->format('M j, Y g:i A') }}">
                                         {{ $notification->created_at->isToday() || $notification->created_at->isYesterday()
                                             ? $notification->created_at->format('g:i A')
                                             : $notification->created_at->format('M j, g:i A') }}

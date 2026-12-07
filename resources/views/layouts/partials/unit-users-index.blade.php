@@ -80,7 +80,7 @@
                                 <span class="{{ $user->position ? 'usr-unit' : 'uu-empty' }}">{{ $user->position ?: 'Not set' }}</span>
                                 @if ($isHead)<span class="uu-head" title="Can add, edit, deactivate and activate accounts">{{ $prefix === 'college' ? 'College Admin' : 'Head' }}</span>@endif
                             </td>
-                            <td class="pk-nowrap">{{ $user->created_at?->format('M d, Y') ?? '-' }}</td>
+                            <td class="pk-nowrap">{{ $user->created_at?->format('M j, Y') ?? '-' }}</td>
                             <td class="uu-actions-col">
                                 <div class="uu-actions">
                                     @if ($canEdit)

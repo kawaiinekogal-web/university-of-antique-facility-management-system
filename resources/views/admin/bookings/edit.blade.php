@@ -6,7 +6,7 @@
      venue board, equipment tiles, summary ticket). Field names and both forms are unchanged. --}}
 @php
     $statusTone = match ($booking->status) {
-        'reserved'    => 'is-info',
+        'reserved'    => 'is-final',
         'rescheduled', 'pending' => 'is-warn',
         'completed'   => 'is-good',
         'cancelled'   => 'is-bad',
@@ -338,7 +338,7 @@
                 </div>
                 <dl class="bke-rows">
                     <div><dt>Venues</dt><dd>{{ $venueNames->isNotEmpty() ? $venueNames->implode(', ') : 'Unknown' }}</dd></div>
-                    <div><dt>When</dt><dd>{{ $booking->start_time?->format('M d, Y') ?? '—' }} · {{ $booking->start_time?->format('g:i A') ?? '—' }} – {{ $booking->end_time?->format('g:i A') ?? '—' }}</dd></div>
+                    <div><dt>When</dt><dd>{{ $booking->start_time?->format('M j, Y') ?? '—' }} · {{ $booking->start_time?->format('g:i A') ?? '—' }} – {{ $booking->end_time?->format('g:i A') ?? '—' }}</dd></div>
                     <div><dt>Equipment</dt><dd>{{ $equipInUse->isNotEmpty() ? $equipInUse->map(fn ($e) => $e['qty'] . ' × ' . $e['label'])->implode(', ') : 'None' }}</dd></div>
                     <div><dt>Status</dt><dd><span class="pk-pill {{ $statusTone }}">{{ ucfirst($booking->status) }}</span></dd></div>
                 </dl>
