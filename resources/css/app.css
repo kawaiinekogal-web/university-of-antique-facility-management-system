@@ -6130,3 +6130,14 @@ textarea.pk-input { height: auto; min-height: 110px; padding: 10px 12px; line-he
     .appr-tab, .creq-tab, .rsv-tab, .crsv-tab { flex: 0 0 auto; min-height: 48px; }
     .pk-page:has(form[data-mobile-filters]) .pk-hero > .pk-stat { display: none; }
 }
+
+/* Theme toggle sits beside the notification bell in the portal top bar, styled like the bell */
+.admin-topbar-actions { gap: 6px; }
+.admin-topbar-actions .theme-toggle { align-self: center; border: 0; border-radius: 10px; background: transparent; color: #0f172a; }
+.admin-topbar-actions .theme-toggle:hover { background: #F1F5F9; }
+.admin-topbar-actions .theme-toggle svg { width: 21px; height: 21px; }
+[data-theme="dark"] .admin-topbar-actions .theme-toggle { background: transparent !important; border: 0 !important; color: #f4f4f5 !important; }
+[data-theme="dark"] .admin-topbar-actions .theme-toggle:hover { background: #29292c !important; }
+[data-theme="dark"] .admin-topbar-actions .fms-bell { color: #f4f4f5; }
+[data-theme="dark"] .admin-topbar-actions .fms-bell:hover { background: #29292c; }
+[data-theme="dark"] .admin-topbar-actions .fms-bell.is-active { background: #f4f4f5; color: #09090b; }
