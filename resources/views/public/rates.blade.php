@@ -62,7 +62,7 @@
             <article class="rt-card">
                 <div class="rt-media">
                     @if ($venue['img'])
-                        <img src="{{ asset('img/facilities/' . $venue['img']) }}" alt="" loading="lazy">
+                        <img src="{{ asset('img/facilities/' . $venue['img']) }}" alt="" loading="lazy" decoding="async">
                     @else
                         <div class="rt-ph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 10h.01M15 10h.01"/></svg></div>
                     @endif

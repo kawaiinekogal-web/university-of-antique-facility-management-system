@@ -37,12 +37,7 @@
                    value="{{ old('name') }}">
         </div>
 
-        <div>
-            <label for="unit" class="block text-sm font-medium text-gray-700">Unit</label>
-            <input type="text" name="unit" id="unit"
-                   class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3"
-                   value="{{ old('unit') }}" placeholder="College A / Org A / GSU">
-        </div>
+        @include('admin.signatories.partials.unit-select')
 
         <div class="flex items-center gap-2">
             <input type="checkbox" name="is_active" id="is_active" value="1" {{ old('is_active', '1') ? 'checked' : '' }}>

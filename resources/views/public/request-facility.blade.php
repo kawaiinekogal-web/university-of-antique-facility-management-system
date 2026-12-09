@@ -13,7 +13,7 @@
 @endphp
 
 <div class="pk-page pr">
-    <section class="pk-hero" style="--pk-img: url('{{ asset('img/facilities/busalian-hall.jpg') }}')">
+    <section class="pk-hero" style="--pk-img: url('{{ asset('img/facilities/busalian-hall.webp') }}')">
         <div>
             <h1>Request a Facility</h1>
             <p class="pk-hero-sub">No account needed. Fill in your details, pick a venue and date, then use your ticket code to track your request and complete payment after approval.</p>
@@ -56,7 +56,7 @@
             <div class="pr-trap" aria-hidden="true"><label for="website">Website</label><input type="text" name="website" id="website" tabindex="-1" autocomplete="off"></div>
 
             {{-- Applicant --}}
-            <div class="pk-step">
+            <div class="pk-step" data-request-applicant-step>
                 <span class="pk-step-num">01</span>
                 <div>
                     <h2>Applicant</h2>
@@ -113,7 +113,7 @@
                 </div>
             </div>
 
-            @include('partials.request-form.schedule', ['step' => '02'])
+            @include('partials.request-form.schedule', ['step' => '02', 'defaultFlow' => 'venue_first'])
 
             @include('partials.request-form.venues', [
                 'step' => '03', 'scheduleStep' => 2, 'showRates' => true, 'afterView' => 'public.partials.venue-fee',
@@ -224,6 +224,12 @@
     const emailUser = document.getElementById('email_user');
     const emailDomain = document.getElementById('email_domain');
     const emailOther = document.getElementById('email_domain_other');
+    let sendingCode = false;
+    let cooldownEmail = '';
+    let cooldownUntil = 0;
+    let cooldownTimer = null;
+    const getCodeButtonText = button?.textContent.trim() || 'Get code';
+
     // Build the submitted address from name + provider ("Other…" uses the typed provider)
     function syncEmail() {
         const isOther = emailDomain.value === 'other';
@@ -231,6 +237,28 @@
         emailOther.required = isOther;
         const user = emailUser.value.trim(), domain = (isOther ? emailOther.value : emailDomain.value).trim().replace(/^@/, '');
         email.value = user && domain ? `${user}@${domain}` : '';
+    }
+    function refreshCodeButton() {
+        if (!button) return;
+        const remaining = email.value.trim().toLowerCase() === cooldownEmail
+            ? Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000))
+            : 0;
+        button.disabled = sendingCode || remaining > 0;
+        button.textContent = remaining > 0 ? `Resend in ${remaining}s` : getCodeButtonText;
+        if (cooldownTimer && Date.now() >= cooldownUntil) {
+            window.clearInterval(cooldownTimer);
+            cooldownTimer = null;
+            cooldownEmail = '';
+        }
+    }
+    function startCodeCooldown(address, seconds) {
+        const duration = Math.ceil(Number(seconds));
+        if (!address || !Number.isFinite(duration) || duration <= 0) return;
+        cooldownEmail = address.trim().toLowerCase();
+        cooldownUntil = Date.now() + duration * 1000;
+        if (cooldownTimer) window.clearInterval(cooldownTimer);
+        cooldownTimer = window.setInterval(refreshCodeButton, 1000);
+        refreshCodeButton();
     }
     // Typing "@" jumps to the provider; pasting or autofilling a whole address splits it into name + provider
     emailUser.addEventListener('input', () => {
@@ -248,10 +276,19 @@
         }
         emailUser.removeAttribute('aria-invalid');
         syncEmail();
+        refreshCodeButton();
     });
-    emailDomain.addEventListener('change', () => { syncEmail(); if (emailDomain.value === 'other') emailOther.focus(); });
-    emailOther.addEventListener('input', syncEmail);
+    emailDomain.addEventListener('change', () => {
+        syncEmail();
+        refreshCodeButton();
+        if (emailDomain.value === 'other') emailOther.focus();
+    });
+    emailOther.addEventListener('input', () => {
+        syncEmail();
+        refreshCodeButton();
+    });
     syncEmail();
+    refreshCodeButton();
     // A code can only go to a complete address; say what's wrong instead of sending a bad request
     function emailReady() {
         syncEmail();
@@ -266,7 +303,9 @@
     button?.addEventListener('click', async function () {
         status.style.color = '';
         if (!emailReady()) return;
-        button.disabled = true;
+        const requestedEmail = email.value;
+        sendingCode = true;
+        refreshCodeButton();
         status.textContent = 'Sending verification code…';
         try {
             const response = await fetch(@json(route('public.request.email-code')), {
@@ -276,14 +315,19 @@
                     'Accept': 'application/json',
                     'X-CSRF-TOKEN': @json(csrf_token()),
                 },
-                body: JSON.stringify({ email: email.value }),
+                body: JSON.stringify({ email: requestedEmail }),
             });
             const data = await response.json();
             status.textContent = response.ok ? 'Verification code sent. Check your email.' : (data.message || 'Could not send the code.');
+            const retryAfter = Number(response.headers.get('Retry-After') || data.retry_after || 0);
+            if ((response.ok || response.status === 429) && retryAfter > 0) {
+                startCodeCooldown(requestedEmail, retryAfter);
+            }
         } catch (error) {
             status.textContent = 'Could not send the code. Please try again.';
         } finally {
-            button.disabled = false;
+            sendingCode = false;
+            refreshCodeButton();
         }
     });
     verifyButton?.addEventListener('click', async function () {

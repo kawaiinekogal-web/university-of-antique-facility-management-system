@@ -9,7 +9,7 @@
         @endforeach
     </div>
     <div class="pp-text">
-        <textarea name="purpose" id="purpose" rows="4" required maxlength="500" class="pk-input" placeholder="{{ $placeholder }}" @error('purpose') aria-invalid="true" @enderror>{{ old('purpose') }}</textarea>
+        <textarea name="purpose" id="purpose" rows="4" required minlength="10" maxlength="500" class="pk-input" placeholder="{{ $placeholder }}" @error('purpose') aria-invalid="true" @enderror>{{ old('purpose') }}</textarea>
     </div>
     @error('purpose')<p class="pr-err">{{ $message }}</p>@enderror
 </div>

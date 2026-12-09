@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Booking;
+use App\Models\Equipment;
 use App\Models\Facility;
 use App\Models\FormSubmission;
 use App\Models\User;
@@ -15,6 +16,96 @@ use Tests\TestCase;
 class OtherEquipmentTest extends TestCase
 {
     use DatabaseTransactions;
+
+    public function test_requestable_catalog_items_are_saved_as_name_and_quantity_snapshots(): void
+    {
+        \Illuminate\Support\Facades\Mail::fake();
+        $facility = Facility::create([
+            'name' => 'Catalog Snapshot Hall', 'location' => 'Test Campus', 'owner_type' => 'gsu',
+            'is_active' => true, 'availability_status' => 'available',
+        ]);
+        $equipment = Equipment::create([
+            'name' => 'Portable Projector', 'category' => 'presentation', 'total_quantity' => 0,
+            'is_active' => true, 'is_requestable' => true,
+        ]);
+
+        $this->withSession([
+            'guest_email_verification' => [
+                'email' => 'catalog-snapshot@example.test',
+                'code' => '123456',
+                'expires_at' => now()->addMinutes(10)->timestamp,
+            ],
+        ])->post('/request-facility', [
+            'client_name' => 'Maria Jo', 'last_name' => 'Dela Cruz', 'contact_number' => '0917-123-4567',
+            'email' => 'catalog-snapshot@example.test', 'email_verification_code' => '123456', 'organization' => 'Community Partner',
+            'noted_signatory_id' => 'custom', 'noted_signatory_custom' => 'Barangay Captain',
+            'street_address' => 'Purok 3', 'barangay' => 'Bahuyan', 'city_municipality' => 'Barbaza',
+            'province' => 'Antique', 'country' => 'Philippines',
+            'date_activity' => now()->addDays(40)->toDateString(), 'start_time' => '09:00', 'end_time' => '10:00',
+            'facility_ids' => [$facility->id], 'purpose' => str_pad('Community assembly', 100, ' details'), 'number_of_persons' => 50,
+            'venue_equipment' => [
+                $facility->id => [
+                    'qty_flag' => 0, 'qty_sound' => 0, 'qty_led' => 0,
+                    'catalog_equipment' => [$equipment->id => 3],
+                ],
+            ],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $payload = FormSubmission::where('payload->email', 'catalog-snapshot@example.test')->firstOrFail()->payload;
+        $this->assertSame(
+            [['name' => 'Portable Projector', 'qty' => 3]],
+            $payload['venue_equipment'][$facility->id]['equipment_others']
+        );
+        $this->assertSame([['name' => 'Portable Projector', 'qty' => 3]], $payload['equipment_others']);
+    }
+
+    public function test_catalog_items_remain_per_venue_on_multi_day_requests(): void
+    {
+        $user = User::create([
+            'name' => 'Catalog Request User',
+            'last_name' => 'User',
+            'email' => 'catalog-multiday-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+            'role' => 'org_staff',
+            'organization_name' => 'Test Organization',
+        ]);
+        $facility = Facility::create([
+            'name' => 'Multi-day Catalog Hall', 'owner_type' => 'gsu',
+            'is_active' => true, 'availability_status' => 'available',
+        ]);
+        $equipment = Equipment::create([
+            'name' => 'Portable Display', 'category' => 'presentation', 'total_quantity' => 0,
+            'is_active' => true, 'is_requestable' => true,
+        ]);
+        $startDate = now()->addDays(40)->toDateString();
+        $endDate = now()->addDays(41)->toDateString();
+        $venueEquipment = [
+            $facility->id => [
+                'qty_flag' => 0, 'qty_sound' => 0, 'qty_led' => 0,
+                'catalog_equipment' => [$equipment->id => 2],
+            ],
+        ];
+
+        $this->actingAs($user)->post(route('org.requests.facilities.store'), [
+            'date_activity' => $startDate,
+            'date_end' => $endDate,
+            'daily_schedules' => [
+                ['date' => $startDate, 'start_time' => '09:00', 'end_time' => '10:00', 'facility_ids' => [$facility->id], 'venue_equipment' => $venueEquipment],
+                ['date' => $endDate, 'start_time' => '09:00', 'end_time' => '10:00', 'facility_ids' => [$facility->id], 'venue_equipment' => $venueEquipment],
+            ],
+            'purpose' => str_pad('Multi-day catalog equipment request', 100, ' details'),
+            'number_of_persons' => 20,
+            'noted_signatory_id' => 'na',
+        ])->assertSessionHasNoErrors()->assertRedirect(route('org.requests.facilities.index'));
+
+        $payload = FormSubmission::where('requester_id', $user->id)->firstOrFail()->payload;
+        foreach ($payload['daily_schedules'] as $schedule) {
+            $this->assertSame(
+                [['name' => 'Portable Display', 'qty' => 2]],
+                $schedule['venue_equipment'][$facility->id]['equipment_others']
+            );
+        }
+    }
 
     public function test_other_equipment_input_is_cleaned_and_listed_with_the_standard_items(): void
     {

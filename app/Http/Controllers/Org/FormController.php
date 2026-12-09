@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Org;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Traits\SubmitsFacilitiesForm;
 use App\Http\Requests\StoreFacilitiesUtilizationRequest;
+use App\Models\Equipment;
 use App\Models\Facility;
 use App\Models\FormSubmission;
 use App\Models\Signatory;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class FormController extends Controller
 {
@@ -32,9 +34,21 @@ class FormController extends Controller
             ->forRentalRequests()
             ->orderBy('name')
             ->get();
+        $requestableEquipment = Equipment::where('is_active', true)
+            ->where('is_requestable', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+        $collegeSignatories = Signatory::whereIn('type', ['dean', 'program_head'])
+            ->where('is_active', true)
+            ->orderBy('unit')
+            ->orderBy('type')
+            ->orderBy('name')
+            ->get();
 
         return view('org.requests.facilities_create', compact(
             'coreFacilities',
+            'requestableEquipment',
+            'collegeSignatories',
             'user'
         ));
 
@@ -52,23 +66,66 @@ class FormController extends Controller
 
         // "Noted by" is required unless the requester marks it not applicable.
         $request->validate([
-            'noted_signatory_id'       => ['required', 'in:dean,program_head,custom,na'],
-            'noted_signatory_name'     => ['required_unless:noted_signatory_id,na', 'nullable', 'string', 'max:255'],
-            'noted_signatory_position' => ['nullable', 'required_if:noted_signatory_id,custom', 'string', 'max:120'],
+            'noted_signatory_id' => [
+                'required',
+                'string',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (in_array($value, ['custom', 'na', 'dean', 'program_head'], true)) {
+                        return;
+                    }
+
+                    if (! is_string($value)
+                        || ! preg_match('/^(dean|program_head):([1-9][0-9]*)$/D', $value, $matches)
+                        || ! Signatory::where('type', $matches[1])
+                            ->where('is_active', true)
+                            ->whereKey((int) $matches[2])
+                            ->exists()) {
+                        $fail('Choose an active Dean or Program Head from the list.');
+                    }
+                },
+            ],
+            'noted_signatory_name' => [
+                Rule::requiredIf(fn () => in_array($request->input('noted_signatory_id'), ['custom', 'dean', 'program_head'], true)),
+                'nullable',
+                'string',
+                'max:255',
+            ],
+            'noted_signatory_position' => [
+                Rule::requiredIf(fn () => $request->input('noted_signatory_id') === 'custom'),
+                'nullable',
+                'string',
+                'max:120',
+            ],
         ], [
             'noted_signatory_id.required'          => 'Choose who will note your request: the Dean, a Program Head, or someone else.',
-            'noted_signatory_id.in'                => 'Choose who will note your request: the Dean, a Program Head, someone else, or mark it not applicable.',
-            'noted_signatory_name.required'        => 'Type the name of the person who will note your request.',
+            'noted_signatory_name.required'        => 'Choose a saved signatory or enter the name for someone else.',
             'noted_signatory_position.required_if' => 'Type the position of the person who will note your request.',
         ]);
 
-        $notedNa = $request->input('noted_signatory_id') === 'na';
-        $notedName = $notedNa ? $user->name : trim((string) $request->input('noted_signatory_name'));
-        $notedPosition = $notedNa ? 'N/A' : match ($request->input('noted_signatory_id')) {
-            'dean'         => 'Dean',
-            'program_head' => 'Program Head',
-            default        => trim((string) $request->input('noted_signatory_position')),
-        };
+        $selectedSignatory = (string) $request->input('noted_signatory_id');
+        $notedNa = $selectedSignatory === 'na';
+        if ($notedNa) {
+            $notedName = $user->name;
+            $notedPosition = 'N/A';
+        } elseif (in_array($selectedSignatory, ['dean', 'program_head', 'custom'], true)) {
+            $notedName = trim((string) $request->input('noted_signatory_name'));
+            $notedPosition = match ($selectedSignatory) {
+                'dean' => 'Dean',
+                'program_head' => 'Program Head',
+                default => trim((string) $request->input('noted_signatory_position')),
+            };
+        } else {
+            [$type, $id] = explode(':', $selectedSignatory, 2);
+            $signatory = Signatory::where('type', $type)->where('is_active', true)->find((int) $id);
+            if (! $signatory) {
+                return back()->withInput()->withErrors([
+                    'noted_signatory_id' => 'That signatory is no longer active. Choose another.',
+                ]);
+            }
+
+            $notedName = $signatory->name;
+            $notedPosition = $type === 'dean' ? 'Dean' : 'Program Head';
+        }
 
         $notedDatetime = $notedName ? now()->format('Y-m-d H:i:s') : null;
 

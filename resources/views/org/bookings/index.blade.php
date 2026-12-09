@@ -6,7 +6,23 @@
     $statusTabs = ['' => 'All', 'reserved' => 'Reserved', 'rescheduled' => 'Rescheduled'];
     $currentStatus = (string) request('status', '');
     $hasFilters = request()->filled('search') || request()->filled('facility_id') || request()->filled('month') || $currentStatus !== '';
-    $byMonth = $bookings->getCollection()->groupBy(fn ($b) => $b->start_time->format('F Y'));
+    $displayBookings = $bookings->getCollection()
+        ->groupBy(function ($booking) {
+            $submissionId = $booking->additional_details['form_submission_id'] ?? null;
+            if ($submissionId) {
+                return 'submission-' . $submissionId;
+            }
+
+            $baseCode = preg_replace('/-D\d+$/', '', (string) $booking->booking_code);
+            return $baseCode !== '' ? 'code-' . $baseCode : 'booking-' . $booking->id;
+        })
+        ->map(function ($days) {
+            $days = $days->sortBy('start_time')->values();
+            return $days->first()->setRelation('days', $days);
+        })
+        ->sortByDesc('start_time')
+        ->values();
+    $byMonth = $displayBookings->groupBy(fn ($b) => $b->start_time->format('F Y'));
     $now = now();
 @endphp
 
@@ -23,7 +39,7 @@
         <div class="pk-hero-actions">
             <div class="pk-stat is-dark pk-stat--glass pk-stat--hero u-minw-150">
                 <div>
-                    <p class="pk-stat-label u-mb-6">{{ $hasFilters ? 'Matching' : 'Active bookings' }}</p>
+                    <p class="pk-stat-label u-mb-6">{{ $hasFilters ? 'Matching days' : 'Active days' }}</p>
                     <p class="pk-stat-value">{{ $bookings->total() }}</p>
                 </div>
             </div>
@@ -73,7 +89,7 @@
         </div>
     </form>
 
-    @if ($bookings->count() > 0)
+    @if ($displayBookings->isNotEmpty())
         @foreach ($byMonth as $month => $items)
             <section class="crsv-month" aria-label="{{ $month }}">
                 <h2 class="crsv-month-title">{{ $month }}</h2>
@@ -84,8 +100,10 @@
                             $lastDay = $days->last();
                             $dayCount = $days->count();
                             $statuses = $days->pluck('status')->unique()->values();
-                            $past = $lastDay->end_time && $lastDay->end_time->lt($now);
-                            $ongoing = ! $past && $booking->start_time->lte($now);
+                            $allVenues = $days->flatMap(fn ($day) => $day->facilities)->unique('id')->values();
+                            $past = $days->every(fn ($day) => $day->end_time && $day->end_time->lt($now));
+                            $ongoing = $days->contains(fn ($day) => $day->start_time->lte($now) && $day->end_time && $day->end_time->gte($now));
+                            $nextDay = $days->first(fn ($day) => $day->start_time->gt($now)) ?? $booking;
                             $toneFor = fn ($s) => $s === 'rescheduled' ? 'is-warn' : 'is-info';
                         @endphp
                         <article class="crsv-item {{ $past ? 'is-past' : '' }}">
@@ -97,14 +115,27 @@
                                 <p class="crsv-time">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
                                     @if ($dayCount > 1)
-                                        {{ $booking->start_time->format($booking->start_time->year === $lastDay->start_time->year ? 'M j' : 'M j, Y') }} – {{ $lastDay->start_time->format('M j, Y') }} · {{ $booking->start_time->format('g:i A') }} – {{ $booking->end_time->format('g:i A') }} daily
+                                        {{ $booking->start_time->format($booking->start_time->year === $lastDay->start_time->year ? 'M j' : 'M j, Y') }} – {{ $lastDay->start_time->format('M j, Y') }} · {{ $dayCount }} days
                                     @else
                                         {{ $booking->start_time->format('M j, Y') }} · {{ $booking->start_time->format('g:i A') }} – {{ $booking->end_time->format('g:i A') }}
                                     @endif
                                 </p>
                                 <p class="crsv-purpose">{{ Str::limit($booking->purpose ?? '-', 80) }}</p>
+                                @if ($dayCount > 1)
+                                    <details class="crsv-day-details">
+                                        <summary>View schedule for each day</summary>
+                                        <ul>
+                                            @foreach ($days as $dayBooking)
+                                                <li>
+                                                    <strong>{{ $dayBooking->start_time->format('D, M j, Y') }}</strong>
+                                                    <span>{{ $dayBooking->start_time->format('g:i A') }} – {{ $dayBooking->end_time->format('g:i A') }} · {{ $dayBooking->facilities->pluck('name')->join(', ') ?: 'Unknown' }}</span>
+                                                </li>
+                                            @endforeach
+                                        </ul>
+                                    </details>
+                                @endif
                                 <div class="crsv-venues">
-                                    @forelse ($booking->facilities as $venue)
+                                    @forelse ($allVenues as $venue)
                                         <span class="crsv-venue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14"/></svg>{{ $venue->name }}</span>
                                     @empty
                                         <span class="crsv-venue">Unknown</span>
@@ -115,7 +146,7 @@
                                 @foreach ($statuses as $status)
                                     <span class="pk-pill {{ $toneFor($status) }}">{{ ucfirst($status) }}@if ($statuses->count() > 1) ({{ $days->where('status', $status)->count() }})@endif</span>
                                 @endforeach
-                                <span class="crsv-when">{{ $past ? 'Done' : ($ongoing ? 'Ongoing' : $booking->start_time->diffForHumans()) }}</span>
+                                <span class="crsv-when">{{ $past ? 'Done' : ($ongoing ? 'Ongoing' : $nextDay->start_time->diffForHumans()) }}</span>
                             </div>
                         </article>
                     @endforeach

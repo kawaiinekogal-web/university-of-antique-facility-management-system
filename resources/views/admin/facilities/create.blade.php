@@ -62,9 +62,15 @@
                             @error('owner_type')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                         <div id="college-field" class="pk-field hidden">
-                            <label for="owner_college" class="pk-label">College Name</label>
-                            <input type="text" name="owner_college" id="owner_college" class="pk-input" value="{{ old('owner_college') }}" placeholder="e.g., College of Engineering">
-                            @error('owner_college')<p class="pk-error">{{ $message }}</p>@enderror
+                            <label for="college_id" class="pk-label">College</label>
+                            <select name="college_id" id="college_id" class="pk-input">
+                                <option value="">Choose a college</option>
+                                @foreach ($colleges as $college)
+                                    <option value="{{ $college->id }}" @selected((string) old('college_id') === (string) $college->id)>{{ $college->name }}</option>
+                                @endforeach
+                            </select>
+                            @error('college_id')<p class="pk-error">{{ $message }}</p>@enderror
+                            <p class="pk-help">Choices are managed from <a href="{{ route('admin.colleges.index') }}">Manage colleges</a>.</p>
                         </div>
                     </div>
                 </div>
@@ -148,14 +154,16 @@
 </div>
 
 <script>
-document.getElementById('owner_type').addEventListener('change', function() {
-    const collegeField = document.getElementById('college-field');
-    if (this.value === 'college') {
-        collegeField.classList.remove('hidden');
-    } else {
-        collegeField.classList.add('hidden');
-    }
-});
+const ownerTypeSelect = document.getElementById('owner_type');
+const collegeField = document.getElementById('college-field');
+const collegeSelect = document.getElementById('college_id');
+function syncCollegeField() {
+    const isCollege = ownerTypeSelect.value === 'college';
+    collegeField.classList.toggle('hidden', !isCollege);
+    collegeSelect.required = isCollege;
+    if (!isCollege) collegeSelect.value = '';
+}
+ownerTypeSelect.addEventListener('change', syncCollegeField);
 
 // Live preview (display only)
 (function () {
@@ -167,7 +175,7 @@ document.getElementById('owner_type').addEventListener('change', function() {
         $('pv-location').textContent = $('location').value.trim() || 'Location';
         $('pv-desc').textContent = $('description').value.trim() || 'A short description of the venue will appear here.';
         const owner = $('owner_type').value;
-        const college = $('owner_college').value.trim();
+        const college = $('college_id').selectedOptions[0]?.textContent.trim() || '';
         $('pv-owner').textContent = (ownerNames[owner] || 'Owner') + (owner === 'college' && college ? ' · ' + college : '');
         const picked = document.querySelector('input[name="availability_status"]:checked');
         const status = picked ? picked.value : 'available';
@@ -176,7 +184,7 @@ document.getElementById('owner_type').addEventListener('change', function() {
     }
     document.querySelector('.facform-card').addEventListener('input', render);
     document.querySelector('.facform-card').addEventListener('change', render);
-    if ($('owner_type').value === 'college') $('college-field').classList.remove('hidden');
+    syncCollegeField();
     render();
 })();
 </script>

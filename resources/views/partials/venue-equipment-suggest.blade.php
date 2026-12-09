@@ -11,8 +11,7 @@
     if (!persons) return;
     const limitNote = document.getElementById('persons-limit');
     const venueBoxes = Array.from(document.querySelectorAll('input[name="facility_ids[]"]'));
-    const fields = ['qty_monobloc', 'qty_table', 'qty_fan', 'qty_sound', 'number_of_persons']
-        .map(id => document.getElementById(id)).filter(Boolean);
+    const fields = [persons];
     const userValue = {}; // field id -> number the user chose
     let applying = false; // true while this script writes, so its own writes are not taken as user edits
     const write = (input, value) => {
@@ -42,15 +41,6 @@
         return max;
     };
     venueBoxes.forEach(box => box.addEventListener('change', function () {
-        const equipment = { qty_monobloc: 0, qty_table: 0, qty_fan: 0, qty_sound: 0 };
-        venueBoxes.filter(venue => venue.checked).forEach(venue => {
-            const items = JSON.parse(venue.dataset.equipment || '{}');
-            Object.keys(equipment).forEach(key => { equipment[key] += items[key] || 0; });
-        });
-        Object.entries(equipment).forEach(([id, qty]) => {
-            const input = document.getElementById(id);
-            if (input && !(id in userValue)) write(input, qty);
-        });
         if (!(persons.id in userValue)) write(persons, maxPersons() ?? '');
         applyLimit();
     }));

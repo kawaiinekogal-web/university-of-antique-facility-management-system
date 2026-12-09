@@ -30,6 +30,26 @@
         'maintenance_staff' => ['label' => 'Repair & Maintenance', 'desc' => 'Repair requests and repair records'],
     ];
     $adminPositions = ['GSU Head', 'Administrative Officer', 'Facilities Coordinator', 'Staff'];
+    $collegePositions = ['Dean', 'Program Head', 'Staff', 'College Admin'];
+    $orgPositions = ['Governor', 'President', 'Vice Governor', 'Secretary', 'Treasurer', 'Auditor', 'Public Information Officer', 'Org Adviser'];
+    $adminPositionValue = (string) ($currentRole === 'admin'
+        ? old('position', in_array($editUser?->role, ['admin', 'facility_staff', 'maintenance_staff'], true) ? $editUser->position : '')
+        : (in_array($editUser?->role, ['admin', 'facility_staff', 'maintenance_staff'], true) ? $editUser->position : ''));
+    $collegePositionValue = (string) ($currentRole === 'college_staff'
+        ? old('position', $editUser?->role === 'college_staff' ? $editUser->position : '')
+        : ($editUser?->role === 'college_staff' ? $editUser->position : ''));
+    $orgPositionValue = (string) ($currentRole === 'org_staff'
+        ? old('position', $editUser?->role === 'org_staff' ? $editUser->position : '')
+        : ($editUser?->role === 'org_staff' ? $editUser->position : ''));
+    $adminPositionChoice = $currentRole === 'admin'
+        ? old('admin_position_choice', in_array($adminPositionValue, $adminPositions, true) ? $adminPositionValue : ($adminPositionValue !== '' ? '__other' : ''))
+        : (in_array($adminPositionValue, $adminPositions, true) ? $adminPositionValue : ($adminPositionValue !== '' ? '__other' : ''));
+    $collegePositionChoice = $currentRole === 'college_staff'
+        ? old('college_position_choice', in_array($collegePositionValue, $collegePositions, true) ? $collegePositionValue : ($collegePositionValue !== '' ? '__other' : ''))
+        : (in_array($collegePositionValue, $collegePositions, true) ? $collegePositionValue : ($collegePositionValue !== '' ? '__other' : ''));
+    $orgPositionChoice = $currentRole === 'org_staff'
+        ? old('org_position_choice', in_array($orgPositionValue, $orgPositions, true) ? $orgPositionValue : ($orgPositionValue !== '' ? '__other' : ''))
+        : (in_array($orgPositionValue, $orgPositions, true) ? $orgPositionValue : ($orgPositionValue !== '' ? '__other' : ''));
 @endphp
 
 <div class="pk-page">
@@ -170,16 +190,20 @@
                             </div>
                         </fieldset>
 
-                        <label for="admin_position" class="pk-label">Position in the admin team</label>
-                        <input type="text" name="position" id="admin_position" maxlength="120" class="pk-input" list="admin-position-list"
-                               value="{{ old('position', in_array($editUser?->role, ['admin', 'facility_staff', 'maintenance_staff'], true) ? $editUser?->position : '') }}" placeholder="Pick one or type a title" autocomplete="off">
-                        <datalist id="admin-position-list">
-                            @foreach ($adminPositions as $p)<option value="{{ $p }}"></option>@endforeach
-                        </datalist>
-                        <div class="uu-chips" aria-label="Common positions">
-                            @foreach ($adminPositions as $p)
-                                <button type="button" class="uu-chip" data-position="{{ $p }}">{{ $p }}</button>
-                            @endforeach
+                        <div data-position-field>
+                            <label for="admin_position_choice" class="pk-label">Position in the admin team</label>
+                            <select id="admin_position_choice" name="admin_position_choice" class="pk-input" data-position-choice>
+                                <option value="">Choose a position</option>
+                                @foreach ($adminPositions as $position)
+                                    <option value="{{ $position }}" @selected($adminPositionChoice === $position)>{{ $position }}</option>
+                                @endforeach
+                                <option value="__other" @selected($adminPositionChoice === '__other')>Other (custom title)</option>
+                            </select>
+                            <input type="hidden" name="position" id="admin_position" data-position-value value="{{ $adminPositionValue }}">
+                            <div data-position-custom-wrapper @if ($adminPositionChoice !== '__other') hidden @endif>
+                                <label for="admin_position_custom" class="pk-label">Custom title</label>
+                                <input type="text" id="admin_position_custom" data-position-custom maxlength="120" class="pk-input" value="{{ $adminPositionChoice === '__other' ? $adminPositionValue : '' }}" placeholder="Enter a custom title">
+                            </div>
                         </div>
                         <p class="pk-help">Shown on the Admin team list.</p>
                     </div>
@@ -199,9 +223,21 @@
                         @error('college_id')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                         <div class="pk-field">
-                        <label for="college_position" class="pk-label">Department / Position</label>
-                        <input type="text" name="position" id="college_position" maxlength="120" class="pk-input"
-                               value="{{ old('position', $editUser?->role === 'college_staff' ? $editUser?->position : '') }}" placeholder="e.g., Dean, Department Head, or College Admin">
+                        <div data-position-field>
+                            <label for="college_position_choice" class="pk-label">Department / Position</label>
+                            <select id="college_position_choice" name="college_position_choice" class="pk-input" data-position-choice>
+                                <option value="">Choose a position</option>
+                                @foreach ($collegePositions as $position)
+                                    <option value="{{ $position }}" @selected($collegePositionChoice === $position)>{{ $position }}</option>
+                                @endforeach
+                                <option value="__other" @selected($collegePositionChoice === '__other')>Other (custom title)</option>
+                            </select>
+                            <input type="hidden" name="position" id="college_position" data-position-value value="{{ $collegePositionValue }}">
+                            <div data-position-custom-wrapper @if ($collegePositionChoice !== '__other') hidden @endif>
+                                <label for="college_position_custom" class="pk-label">Custom title</label>
+                                <input type="text" id="college_position_custom" data-position-custom maxlength="120" class="pk-input" value="{{ $collegePositionChoice === '__other' ? $collegePositionValue : '' }}" placeholder="Enter a custom title">
+                            </div>
+                        </div>
                         <p class="pk-help">“College Admin” makes this the one account that manages the college's staff.</p>
                         @error('position')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
@@ -217,13 +253,38 @@
 
                     <div id="org-field" class="ucf-unit ucf-fields hidden">
                         <div class="pk-field">
-                            <label for="organization_name" class="pk-label">Organization name</label>
-                            <input type="text" name="organization_name" id="organization_name" class="pk-input" value="{{ old('organization_name', $editUser?->organization_name) }}" placeholder="e.g., Supreme Student Council">
+                            <label for="organization_id" class="pk-label">Organization <span class="pk-req">*</span></label>
+                            <select name="organization_id" id="organization_id" class="pk-input" required>
+                                <option value="">Choose an organization</option>
+                                @php
+                                    $selectedOrganizationId = old('organization_id', $organizations->first(fn ($organization) => mb_strtolower(trim($organization->name)) === mb_strtolower(trim((string) $editUser?->organization_name)))?->id);
+                                @endphp
+                                @foreach ($organizations as $organization)
+                                    <option value="{{ $organization->id }}" @selected((string) $selectedOrganizationId === (string) $organization->id)>{{ $organization->name }}</option>
+                                @endforeach
+                                @if ($legacyOrganization)
+                                    <option value="legacy" @selected($selectedOrganizationId === 'legacy')>{{ $editUser->organization_name }} (keep existing assignment)</option>
+                                @endif
+                            </select>
+                            <p class="pk-help">Not listed? <a class="ul-text-link" href="{{ route('admin.organizations.index') }}">Manage organizations</a></p>
+                            @error('organization_id')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                         <div class="pk-field">
-                            <label for="org_position" class="pk-label">Position</label>
-                            <input type="text" name="position" id="org_position" maxlength="120" class="pk-input"
-                                   value="{{ old('position', $editUser?->role === 'org_staff' ? $editUser?->position : '') }}" placeholder="e.g., Governor, President, Secretary">
+                            <div data-position-field>
+                                <label for="org_position_choice" class="pk-label">Position</label>
+                                <select id="org_position_choice" name="org_position_choice" class="pk-input" data-position-choice>
+                                    <option value="">Choose a position</option>
+                                    @foreach ($orgPositions as $position)
+                                        <option value="{{ $position }}" @selected($orgPositionChoice === $position)>{{ $position }}</option>
+                                    @endforeach
+                                    <option value="__other" @selected($orgPositionChoice === '__other')>Other (custom title)</option>
+                                </select>
+                                <input type="hidden" name="position" id="org_position" data-position-value value="{{ $orgPositionValue }}">
+                                <div data-position-custom-wrapper @if ($orgPositionChoice !== '__other') hidden @endif>
+                                    <label for="org_position_custom" class="pk-label">Custom title</label>
+                                    <input type="text" id="org_position_custom" data-position-custom maxlength="120" class="pk-input" value="{{ $orgPositionChoice === '__other' ? $orgPositionValue : '' }}" placeholder="Enter a custom title">
+                                </div>
+                            </div>
                             @error('position')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                     </div>
@@ -278,6 +339,24 @@
     const collegeIdDisplay = document.getElementById('college_id_display');
     const collegeNameDisplay = document.getElementById('college_name_display');
     const collegeNameHidden = document.getElementById('college_name');
+    const positionChoices = [...document.querySelectorAll('[data-position-choice]')];
+    function syncPositionChoice(choice) {
+        const field = choice.closest('[data-position-field]');
+        const positionValue = field.querySelector('[data-position-value]');
+        const customWrapper = field.querySelector('[data-position-custom-wrapper]');
+        const customInput = field.querySelector('[data-position-custom]');
+        const isCustom = choice.value === '__other';
+        customWrapper.hidden = !isCustom;
+        customInput.disabled = choice.disabled || !isCustom;
+        customInput.required = isCustom;
+        positionValue.value = isCustom ? customInput.value : choice.value;
+        positionValue.disabled = choice.disabled;
+    }
+    positionChoices.forEach(choice => {
+        choice.addEventListener('change', () => syncPositionChoice(choice));
+        choice.closest('[data-position-field]').querySelector('[data-position-custom]').addEventListener('input', () => syncPositionChoice(choice));
+    });
+    const syncPositionChoices = () => positionChoices.forEach(syncPositionChoice);
     function syncCollegeFields() {
         if (!collegeSelect) return;
         const selected = collegeSelect.selectedOptions[0];
@@ -291,20 +370,14 @@
     syncCollegeFields();
 
     // Same show/hide rules as before, driven by the role cards instead of a select.
-    // Hidden unit inputs are disabled so they aren't submitted (two of them share the name organization_name).
+    // Hidden unit inputs are disabled so they aren't submitted.
     function syncRoleFields(value) {
         syncVisibility(value);
         adminField.classList.toggle('hidden', value !== 'admin');
         [collegeField, orgField, guestField, adminField].forEach(f => f.querySelectorAll('input, select').forEach(i => { i.disabled = f.classList.contains('hidden'); }));
+        syncPositionChoices();
     }
 
-    // Admin position chips fill the field; the matching chip stays highlighted
-    const positionInput = document.getElementById('admin_position');
-    const positionChips = [...adminField.querySelectorAll('.uu-chip')];
-    const syncChips = () => positionChips.forEach(c => c.classList.toggle('is-on', c.dataset.position.toLowerCase() === positionInput.value.trim().toLowerCase()));
-    positionChips.forEach(c => c.addEventListener('click', () => { positionInput.value = c.dataset.position; positionInput.dispatchEvent(new Event('input', { bubbles: true })); }));
-    positionInput.addEventListener('input', syncChips);
-    syncChips();
     function syncVisibility(value) {
         if (value === 'college_staff') {
             collegeField.classList.remove('hidden');
@@ -352,7 +425,7 @@
         $('id-role').textContent = accessLabels[access] || roleLabels[role] || 'No role yet';
         $('id-role').classList.toggle('is-empty', !role);
         const unit = role === 'college_staff' ? $('college_id').selectedOptions[0]?.textContent || ''
-            : role === 'org_staff' ? $('organization_name').value
+            : role === 'org_staff' ? $('organization_id').selectedOptions[0]?.textContent || ''
             : role === 'guest' ? $('organization_name_guest').value
             : role === 'admin' ? $('admin_position').value : '';
         $('id-unit').textContent = unit.trim();

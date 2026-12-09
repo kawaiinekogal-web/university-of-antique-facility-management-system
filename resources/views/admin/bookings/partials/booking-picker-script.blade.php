@@ -152,10 +152,9 @@ window.bkPicker = (function () {
                 btn.type = 'button';
                 btn.className = 'dp-day' + (count ? ' has-events' : '') + (key === todayKey ? ' is-today' : '');
                 btn.dataset.date = key;
-                btn.dataset.count = count;
                 btn.disabled = key < todayKey && key !== input.value;
-                btn.innerHTML = d + (count ? '<span class="dp-count">' + count + '</span>' : '');
-                if (count) btn.title = (data.items[key] || []).map(it => it.facility + ' · ' + it.time).join('\n') || count + ' reservation(s)';
+                btn.textContent = d;
+                if (count) btn.title = (data.items[key] || []).map(it => it.facility + ' · ' + it.time).join('\n');
                 btn.addEventListener('click', () => {
                     input.value = key;
                     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -164,19 +163,19 @@ window.bkPicker = (function () {
                 grid.append(btn);
             }
             grid.classList.remove('is-loading');
-            const booked = Object.keys(data.counts).length;
-            $('dp-status').textContent = booked ? booked + ' day' + (booked > 1 ? 's' : '') + ' this month already have reservations.' : 'No reservations yet this month.';
+            const hasBookings = Object.keys(data.counts).length > 0;
+            $('dp-status').textContent = hasBookings ? 'Dates with reservations are marked on the calendar.' : 'No reservations this month.';
             paintGrid();
             announce();
         }
 
         function paintGrid() {
             grid.querySelectorAll('.dp-day[data-date]').forEach(btn => {
-                const k = btn.dataset.date, count = +btn.dataset.count, on = k === input.value;
+                const k = btn.dataset.date, count = cache[k.slice(0, 7)]?.counts?.[k] || 0, on = k === input.value;
                 btn.classList.toggle('is-selected', on);
                 btn.setAttribute('aria-pressed', on ? 'true' : 'false');
                 btn.setAttribute('aria-label', fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })
-                    + (count ? ', ' + count + ' reservation' + (count > 1 ? 's' : '') : ', no reservations')
+                    + (count ? ', has reservations' : ', no reservations')
                     + (btn.disabled ? ', not available' : ''));
             });
         }
@@ -200,7 +199,7 @@ window.bkPicker = (function () {
                 if (!count && !items.length) {
                     html += '<p class="dp-free"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>No ' + (ignore ? 'other ' : '') + 'reservations — this date is open.</p>';
                 } else {
-                    const list = items.length ? items : [{ time: '', facility: count + ' reservation(s)' }];
+                    const list = items.length ? items : [{ time: '', facility: 'Reservation' }];
                     let clash = false;
                     html += '<ul>' + list.map(it => {
                         const hit = venues.some(v => it.facility.toUpperCase().includes(v));
@@ -244,7 +243,7 @@ window.bkPicker = (function () {
                 text.textContent = 'Availability on ' + new Date(current.date + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' });
                 pill.classList.add('is-set');
             } else {
-                text.textContent = 'Pick a date in step 1 to see booked times';
+                text.textContent = text.dataset.idle || 'Pick a date in step 1 to see booked times';
                 pill.classList.remove('is-set');
             }
             cards.forEach(card => {

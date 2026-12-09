@@ -29,18 +29,18 @@ class Facility extends Model
 
     /** Bundled photos for the original venues, matched on the facility name. */
     private const BUNDLED_PHOTOS = [
-        'busalian'   => 'busalian-hall.jpg',
-        'paghiusa'   => 'paghiusa-hall.jpg',
-        'tiripunan'  => 'tiripunan-hall.jpg',
-        'balaynijuan' => 'balay_ni_juan.jpg',
-        'grandstand' => 'grand-stand.jpg',
-        'trackoval'  => 'track_oval.jpg',
-        'ehub'       => 'e-hub.jpg',
-        'newavr'     => 'new-avr.jpg',
-        'ceaavr'     => 'cea_avr.png',
-        'ictavr'     => 'ict_avr.jpg',
-        'coveredgym' => 'covered_gym.jpg',
-        'cbaavr'     => 'cmg_avr.png',
+        'busalian'   => 'busalian-hall.webp',
+        'paghiusa'   => 'paghiusa-hall.webp',
+        'tiripunan'  => 'tiripunan-hall.webp',
+        'balaynijuan' => 'balay_ni_juan.webp',
+        'grandstand' => 'grand-stand.webp',
+        'trackoval'  => 'track_oval.webp',
+        'ehub'       => 'e-hub.webp',
+        'newavr'     => 'new-avr.webp',
+        'ceaavr'     => 'cea_avr.webp',
+        'ictavr'     => 'ict_avr.webp',
+        'coveredgym' => 'covered_gym.webp',
+        'cbaavr'     => 'cmg_avr.webp',
     ];
 
     /**

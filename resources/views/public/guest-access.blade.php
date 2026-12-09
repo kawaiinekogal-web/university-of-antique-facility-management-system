@@ -21,6 +21,10 @@
 
     <section class="gx-hero">
         <div class="gx-hero-copy">
+            <a href="{{ route('home') }}" class="gx-btn gx-btn--ghost gx-back-home">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+                Back to home
+            </a>
             <p class="gx-pill">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>
                 Guest access · No account needed
@@ -38,15 +42,15 @@
 
         <div class="gx-stack" aria-hidden="true">
             <figure class="gx-photo gx-photo--1">
-                <img src="{{ asset('img/facilities/paghiusa-hall.jpg') }}" alt="">
+                <img src="{{ asset('img/facilities/paghiusa-hall.webp') }}" alt="" fetchpriority="high" decoding="async">
                 <figcaption><strong>PaghiUsA Hall</strong><span>Up to 600 guests</span></figcaption>
             </figure>
             <figure class="gx-photo gx-photo--2">
-                <img src="{{ asset('img/facilities/track_oval.jpg') }}" alt="">
+                <img src="{{ asset('img/facilities/track_oval.webp') }}" alt="" decoding="async">
                 <figcaption><strong>Track Oval</strong><span>Sports & outdoor events</span></figcaption>
             </figure>
             <figure class="gx-photo gx-photo--3">
-                <img src="{{ asset('img/facilities/new-avr.jpg') }}" alt="">
+                <img src="{{ asset('img/facilities/new-avr.webp') }}" alt="" decoding="async">
                 <figcaption><strong>New AVR</strong><span>Seminars · 80–100 seats</span></figcaption>
             </figure>
             <span class="gx-stamp">Open to<br>outside<br>guests</span>
@@ -124,7 +128,7 @@
                 <li class="gx-rate">
                     <div class="gx-rate-media">
                         @if ($venue['img'])
-                            <img src="{{ asset('img/facilities/' . $venue['img']) }}" alt="" loading="lazy">
+                            <img src="{{ asset('img/facilities/' . $venue['img']) }}" alt="" loading="lazy" decoding="async">
                         @else
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg>
                         @endif

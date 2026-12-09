@@ -134,7 +134,8 @@
                     $rowIsToday = $item['date']->isSameDay($today);
                     $type       = $bk->requester_type ?? null;
                     $typeLabel  = $typeLabels[$type] ?? 'Reservation';
-                    $facilities = $bk->facilities->pluck('name')->join(', ') ?: 'Facility';
+                    $facilityItems = $bk->facilities;
+                    $facilities = $facilityItems->pluck('name')->join(', ') ?: 'Facility';
                     $timeRange  = ($bk->start_time ? $bk->start_time->format('g:i A') : '')
                                 . ($bk->end_time ? ' – ' . $bk->end_time->format('g:i A') : '');
                   @endphp
@@ -170,11 +171,11 @@
                               ({{ $bk->requester_type ?? 'N/A' }} – {{ $bk->requester_unit ?? 'N/A' }})
                             @endif
                           </div>
-                          <div class="res-meta res-fac-inline u-hidden">{{ $facilities }}</div>
+                          <div class="res-meta res-fac-inline u-hidden">@include('partials.calendar-facility-list', ['facilities' => $facilityItems])</div>
                         </div>
                       </div>
                     </td>
-                    <td class="res-fac res-fac-cell">{{ $facilities }}</td>
+                    <td class="res-fac res-fac-cell">@include('partials.calendar-facility-list', ['facilities' => $facilityItems])</td>
                   </tr>
                 @endforeach
               </tbody>

@@ -13,6 +13,386 @@ function adjustQty(fieldId, delta) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+const binaryEquipmentFields = new Set(['qty_flag', 'qty_sound', 'qty_led']);
+const binaryEquipmentValue = value => Number(value) > 0 ? '1' : '0';
+const requestableEquipment = @json($requestableEquipment->map(fn ($item) => ['id' => (string) $item->id, 'name' => $item->name])->values());
+
+function buildVenueEquipmentPanel(template, venue, namePrefix, panelId, saved = {}) {
+    const panel = template.content.firstElementChild.cloneNode(true);
+    panel.dataset.venueId = String(venue.id);
+    panel.dataset.venueName = venue.name;
+    const suggestions = JSON.parse(venue.suggestions || '{}');
+    let otherIndex = 0;
+
+    panel.querySelectorAll('[data-equipment-field]').forEach(input => {
+        const field = input.dataset.equipmentField;
+        input.name = `${namePrefix}[${venue.id}][${field}]`;
+        input.id = `${panelId}-${field}`.replace(/\W/g, '-');
+        const value = saved[field] ?? suggestions[field] ?? '0';
+        input.value = binaryEquipmentFields.has(field) ? binaryEquipmentValue(value) : value;
+        const tile = input.closest('.eq-tile');
+        tile.querySelector('.eq-name').htmlFor = input.id;
+        if (binaryEquipmentFields.has(field)) {
+            tile.classList.add('is-binary');
+            input.max = '1';
+            input.required = true;
+            const status = tile.querySelector('[data-equipment-unit]');
+            const updateStatus = () => {
+                status.textContent = input.value === '1' ? 'Applied' : input.value === '0' ? 'Not applied' : 'Choose 0 or 1';
+            };
+            tile.querySelectorAll('[data-qty-delta]').forEach(button => {
+                if (Math.abs(Number(button.dataset.qtyDelta)) > 1) button.hidden = true;
+            });
+            input.addEventListener('input', () => {
+                if (input.value !== '') input.value = binaryEquipmentValue(input.value);
+                updateStatus();
+            });
+            updateStatus();
+        }
+    });
+    panel.querySelectorAll('[data-catalog-quantity]').forEach(input => {
+        input.name = `${namePrefix}[${venue.id}][catalog_equipment][${input.dataset.catalogId}]`;
+        input.value = saved.catalog_equipment?.[input.dataset.catalogId] ?? '0';
+    });
+
+    const otherList = panel.querySelector('[data-venue-other-list]');
+    const addButton = panel.querySelector('[data-venue-add-other]');
+    const emptyNote = panel.querySelector('[data-venue-other-empty]');
+    const addOtherRow = (item = {}) => {
+        if (otherList.children.length >= 10) return;
+        const row = document.createElement('div');
+        row.className = 'eqo-row';
+
+        const name = document.createElement('input');
+        name.type = 'text';
+        name.className = 'pk-input';
+        name.name = `${namePrefix}[${venue.id}][other_equipment][${otherIndex}][name]`;
+        name.value = item.name || '';
+        name.maxLength = 100;
+        name.placeholder = 'Equipment name';
+        name.setAttribute('aria-label', `Other equipment name for ${venue.name}`);
+
+        const quantity = document.createElement('input');
+        quantity.type = 'number';
+        quantity.className = 'eqo-qty';
+        quantity.name = `${namePrefix}[${venue.id}][other_equipment][${otherIndex}][qty]`;
+        quantity.value = item.qty || '1';
+        quantity.min = '1';
+        quantity.max = '10000';
+        quantity.setAttribute('aria-label', `Quantity for ${item.name || 'other equipment'} at ${venue.name}`);
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'eqo-remove';
+        remove.textContent = 'Remove';
+        remove.setAttribute('aria-label', `Remove ${item.name || 'other equipment'} from ${venue.name}`);
+        remove.addEventListener('click', () => {
+            row.remove();
+            updateOtherRows();
+        });
+
+        row.append(name, quantity, remove);
+        otherList.appendChild(row);
+        otherIndex++;
+        updateOtherRows();
+    };
+    const updateOtherRows = () => {
+        addButton.disabled = otherList.children.length >= 10;
+        emptyNote.hidden = otherList.children.length > 0;
+    };
+    (saved.other_equipment || []).forEach(addOtherRow);
+    addButton.addEventListener('click', () => addOtherRow());
+
+    panel.addEventListener('click', event => {
+        const presetButton = event.target.closest('[data-preset]');
+        if (presetButton) {
+            const preset = JSON.parse(presetButton.dataset.preset || '{}');
+            panel.querySelectorAll('[data-equipment-field]').forEach(input => {
+                input.value = preset[input.dataset.equipmentField] || 0;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            return;
+        }
+
+        const adjustButton = event.target.closest('[data-qty-delta]');
+        if (!adjustButton) return;
+        const input = adjustButton.closest('.eq-tile').querySelector('[data-equipment-field]');
+        input.value = Math.max(0, (parseInt(input.value, 10) || 0) + Number(adjustButton.dataset.qtyDelta));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    return panel;
+}
+
+function createVenueEquipmentWidget(host, template, getSelectedVenues, namePrefix, savedValues, widgetId) {
+    const nav = document.createElement('div');
+    nav.className = 'eq-venue-nav';
+    const previous = document.createElement('button');
+    previous.type = 'button';
+    previous.className = 'eq-venue-arrow';
+    previous.textContent = '‹';
+    previous.setAttribute('aria-label', 'Previous selected venue');
+    const title = document.createElement('h3');
+    title.className = 'eq-venue-name';
+    title.setAttribute('aria-live', 'polite');
+    const position = document.createElement('span');
+    position.className = 'eq-venue-position';
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'eq-venue-arrow';
+    next.textContent = '›';
+    next.setAttribute('aria-label', 'Next selected venue');
+    nav.append(previous, title, position, next);
+
+    const totalBar = document.createElement('div');
+    totalBar.className = 'eq-bar';
+    const total = document.createElement('div');
+    total.className = 'eq-total';
+    const totalNumber = document.createElement('strong');
+    totalNumber.setAttribute('aria-live', 'polite');
+    const totalText = document.createElement('span');
+    totalText.textContent = 'items for this venue';
+    total.append(totalNumber, totalText);
+    totalBar.appendChild(total);
+
+    const panels = document.createElement('div');
+    panels.className = 'eq-venue-panels';
+    const empty = document.createElement('p');
+    empty.className = 'eq-venue-empty';
+    empty.textContent = 'Select one or more venues to set equipment for each.';
+    const panelById = new Map();
+    let activeId = null;
+    let enabled = true;
+
+    const updateTotal = () => {
+        const panel = panelById.get(activeId);
+        const quantities = Array.from(panel?.querySelectorAll('[data-equipment-field]') || [])
+            .map(input => Math.max(0, parseInt(input.value, 10) || 0));
+        const otherQuantities = Array.from(panel?.querySelectorAll('.eqo-row .eqo-qty') || [])
+            .map(input => Math.max(0, parseInt(input.value, 10) || 0));
+        const catalogQuantities = Array.from(panel?.querySelectorAll('[data-catalog-quantity]') || [])
+            .map(input => Math.max(0, parseInt(input.value, 10) || 0));
+        const all = [...quantities, ...otherQuantities, ...catalogQuantities];
+        const pieces = all.reduce((sum, quantity) => sum + quantity, 0);
+        const kinds = all.filter(quantity => quantity > 0).length;
+        totalNumber.textContent = pieces.toLocaleString();
+        totalText.textContent = pieces
+            ? `items for this venue · ${kinds} ${kinds === 1 ? 'type' : 'types'}`
+            : 'items for this venue';
+        panelById.forEach(panel => {
+            panel.querySelectorAll('.eq-tile').forEach(tile => {
+                tile.classList.toggle('is-on', (parseInt(tile.querySelector('[data-equipment-field]').value, 10) || 0) > 0);
+            });
+        });
+    };
+
+    const ensurePanel = venue => {
+        const id = String(venue.id);
+        if (panelById.has(id)) return panelById.get(id);
+        const panel = buildVenueEquipmentPanel(
+            template,
+            venue,
+            namePrefix,
+            `${widgetId}-${id}`,
+            savedValues?.[id] || savedValues?.[Number(id)] || {}
+        );
+        panel.addEventListener('input', updateTotal);
+        panelById.set(id, panel);
+        panels.appendChild(panel);
+        return panel;
+    };
+    const selected = () => getSelectedVenues().map(venue => ({ ...venue, id: String(venue.id) }));
+    const update = () => {
+        const venues = selected();
+        const ids = new Set(venues.map(venue => venue.id));
+        venues.forEach(ensurePanel);
+        if (!ids.has(activeId)) activeId = venues[0]?.id || null;
+
+        empty.hidden = venues.length > 0;
+        nav.hidden = venues.length === 0;
+        totalBar.hidden = venues.length === 0;
+        const activeIndex = venues.findIndex(venue => venue.id === activeId);
+        title.textContent = venues[activeIndex]?.name || '';
+        position.textContent = venues.length > 1 ? `Venue ${activeIndex + 1} of ${venues.length}` : '';
+        previous.hidden = next.hidden = venues.length < 2;
+        previous.disabled = next.disabled = !enabled || venues.length < 2;
+
+        panelById.forEach((panel, id) => {
+            const isSelected = ids.has(id);
+            panel.hidden = !isSelected || id !== activeId;
+            panel.querySelectorAll('input, button').forEach(input => { input.disabled = !enabled || !isSelected; });
+        });
+        updateTotal();
+    };
+    const move = direction => {
+        const venues = selected();
+        const current = venues.findIndex(venue => venue.id === activeId);
+        if (current < 0 || venues.length < 2) return;
+        activeId = venues[(current + direction + venues.length) % venues.length].id;
+        update();
+    };
+
+    previous.addEventListener('click', () => move(-1));
+    next.addEventListener('click', () => move(1));
+    host.classList.add('eq-venue-widget');
+    host.replaceChildren(nav, totalBar, empty, panels);
+    host.addEventListener('venue-equipment:focus', event => {
+        activeId = String(event.detail.venueId);
+        update();
+    });
+
+    return {
+        refresh: update,
+        setEnabled(value) {
+            enabled = value;
+            update();
+        },
+        readValues() {
+            const result = {};
+            selected().forEach(venue => {
+                const panel = panelById.get(venue.id);
+                if (!panel) return;
+                result[venue.id] = Object.fromEntries(
+                    Array.from(panel.querySelectorAll('[data-equipment-field]'))
+                        .map(input => [input.dataset.equipmentField, input.value || '0'])
+                );
+                result[venue.id].other_equipment = Array.from(panel.querySelectorAll('.eqo-row')).map(row => ({
+                    name: row.querySelector('input[type="text"]').value,
+                    qty: row.querySelector('.eqo-qty').value || '1',
+                })).filter(item => item.name.trim());
+                result[venue.id].catalog_equipment = Object.fromEntries(
+                    Array.from(panel.querySelectorAll('[data-catalog-quantity]'))
+                        .map(input => [input.dataset.catalogId, input.value || '0'])
+                );
+            });
+            return result;
+        },
+    };
+}
+
+const equipmentPanelTemplate = document.getElementById('venue-equipment-panel-template');
+const venueEquipmentOptions = Array.from(equipmentPanelTemplate?.content.querySelectorAll('[data-equipment-field]') || []).map(input => ({
+    field: input.dataset.equipmentField,
+    label: input.dataset.label,
+}));
+const singleVenueBoxes = Array.from(document.querySelectorAll('input[name="facility_ids[]"]'));
+const singleVenueMetadata = input => ({
+    id: input.value,
+    name: input.dataset.name || input.value,
+    suggestions: input.dataset.equipment || '{}',
+});
+const singleVenueEquipmentWidget = equipmentPanelTemplate
+    ? createVenueEquipmentWidget(
+        document.getElementById('single-venue-equipment-widget'),
+        equipmentPanelTemplate,
+        () => singleVenueBoxes.filter(input => input.checked).map(singleVenueMetadata),
+        'venue_equipment',
+        @json(old('venue_equipment', [])),
+        'single-venue'
+    )
+    : null;
+const allowMultipleVenues = document.getElementById('allow-multiple-venues');
+const venueSelectionModeHelp = document.getElementById('venue-selection-mode-help');
+function syncSingleVenueSelection(changedInput = null) {
+    const selected = singleVenueBoxes.filter(input => input.checked);
+    if (!allowMultipleVenues?.checked && selected.length > 1) {
+        const keep = changedInput?.checked ? changedInput : selected[0];
+        selected.filter(input => input !== keep).forEach(input => {
+            input.checked = false;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+    }
+    if (venueSelectionModeHelp) {
+        venueSelectionModeHelp.textContent = allowMultipleVenues?.checked
+            ? 'Multiple venues enabled. Select or clear venues individually.'
+            : 'Choose one venue. Selecting another replaces the current selection.';
+    }
+    singleVenueEquipmentWidget?.refresh();
+}
+singleVenueBoxes.forEach(input => input.addEventListener('change', () => syncSingleVenueSelection(input)));
+allowMultipleVenues?.addEventListener('change', () => syncSingleVenueSelection());
+syncSingleVenueSelection();
+
+// Let requesters choose the schedule/venue order from the first step.
+(function () {
+    const form = document.getElementById(@json($formId));
+    if (!form) return;
+    const scheduleStep = form.querySelector('[data-request-flow-step="schedule"]');
+    const venuesStep = form.querySelector('[data-request-flow-step="venues"]');
+    const choices = Array.from(form.querySelectorAll('input[name="request_flow"]'));
+    if (!scheduleStep || !venuesStep || !choices.length) return;
+    const choiceGroup = choices[0].closest('.request-flow-choice');
+    const applicantStep = form.querySelector('[data-request-applicant-step]');
+
+    const steps = Array.from(form.querySelectorAll('.pk-step'))
+        .filter(step => !step.parentElement.closest('.pk-step'));
+    const scheduleIndex = steps.indexOf(scheduleStep);
+    const venuesIndex = steps.indexOf(venuesStep);
+    const calendar = scheduleStep.querySelector('.dp');
+    const dates = scheduleStep.querySelector('#dp-dates');
+    const fields = dates?.parentElement;
+    const times = scheduleStep.querySelector('#standard-time-fields');
+    const venueHint = venuesStep.querySelector('#vb-day-text');
+    const dailyIntro = scheduleStep.querySelector('#daily-schedules-intro');
+
+    function setFlow(flow, activate = false) {
+        form.dataset.requestFlow = flow;
+        scheduleStep.dataset.wizardOrder = String(flow === 'venue_first' ? venuesIndex : scheduleIndex);
+        venuesStep.dataset.wizardOrder = String(flow === 'venue_first' ? scheduleIndex : venuesIndex);
+        if (!applicantStep) {
+            const originalStepOrder = new Map(steps.map((step, index) => [step, index]));
+            steps
+                .filter(step => !step.hasAttribute('data-wizard-skip'))
+                .sort((a, b) => Number(a.dataset.wizardOrder ?? originalStepOrder.get(a))
+                    - Number(b.dataset.wizardOrder ?? originalStepOrder.get(b)))
+                .forEach((step, index) => {
+                    const number = step.querySelector('.pk-step-num');
+                    if (number) number.textContent = String(index + 1).padStart(2, '0');
+                });
+        }
+        const firstStep = applicantStep || (flow === 'venue_first' ? venuesStep : scheduleStep);
+        const firstStepContent = firstStep.querySelector(':scope > div');
+        if (choiceGroup && firstStepContent && choiceGroup.parentElement !== firstStepContent) {
+            if (applicantStep) {
+                firstStepContent.append(choiceGroup);
+            } else {
+                const intro = firstStepContent.querySelector(':scope > .pk-step-intro');
+                if (intro) intro.after(choiceGroup);
+                else firstStepContent.prepend(choiceGroup);
+            }
+        }
+        calendar?.classList.toggle('is-venue-first', flow === 'venue_first');
+        if (fields && dates && times) {
+            if (flow === 'venue_first') fields.insertBefore(times, dates);
+            else fields.append(times);
+        }
+        if (venueHint && !venuesStep.querySelector('#vb-day')?.classList.contains('is-set')) {
+            venueHint.dataset.idle = flow === 'venue_first'
+                ? 'Select venues, then choose a date in the next step to see booked times'
+                : venueHint.dataset.idleDatesFirst || venueHint.dataset.idle;
+            venueHint.textContent = venueHint.dataset.idle;
+        }
+        if (dailyIntro) dailyIntro.textContent = flow === 'venue_first'
+            ? dailyIntro.dataset.venueFirst
+            : dailyIntro.dataset.datesFirst;
+        form.dispatchEvent(new CustomEvent('request-flow:change', { detail: { flow } }));
+        form.dispatchEvent(new Event('form-wizard:refresh'));
+        if (activate) {
+            form.dispatchEvent(new CustomEvent('form-wizard:activate', {
+                detail: { step: flow === 'venue_first' ? venuesStep : scheduleStep },
+            }));
+        }
+    }
+
+    venueHint?.setAttribute('data-idle-dates-first', venueHint.dataset.idle || '');
+    choices.forEach(choice => choice.addEventListener('change', () => {
+        if (choice.checked) setFlow(choice.value, !applicantStep);
+    }));
+    const initialChoice = choices.find(choice => choice.checked) || choices[0];
+    initialChoice.checked = true;
+    setFlow(initialChoice.value);
+})();
+
 // Venue control: clear every picked facility at once.
 (function () {
     const clearAll = document.getElementById('venues-clear-all');
@@ -48,7 +428,7 @@ function adjustQty(fieldId, delta) {
         });
     }
 
-    const notedRadios = document.querySelectorAll('input[name="noted_signatory_id"]');
+    const notedChoices = document.querySelectorAll('[name="noted_signatory_id"]');
     const notApplicable = document.getElementById('noted-signatory-na');
     const notedByName = document.getElementById('noted_signatory_custom');
     const requesterName = document.querySelector('[name="client_name"]');
@@ -57,8 +437,10 @@ function adjustQty(fieldId, delta) {
     if (notApplicable) {
         const syncNotedBy = () => {
             const active = notApplicable.checked;
-            notedRadios.forEach(radio => {
-                if (radio.type === 'radio') radio.disabled = active;
+            notedChoices.forEach(choice => {
+                if (choice.type === 'radio' || choice.type === 'hidden' || choice.tagName === 'SELECT') {
+                    choice.disabled = active;
+                }
             });
             document.querySelectorAll('[data-noted-for]').forEach(field => {
                 field.disabled = active;
@@ -108,36 +490,6 @@ function adjustQty(fieldId, delta) {
         sync();
     })();
 
-    // Equipment: highlight tiles in use, running total, quick-start sets
-    (function () {
-        const tiles = Array.from(document.querySelectorAll('.eq-tile'));
-        if (!tiles.length) return;
-        function sync() {
-            let pieces = 0, kinds = 0;
-            tiles.forEach(tile => {
-                const input = tile.querySelector('.eq-count');
-                let v = parseInt(input.value || '0', 10);
-                if (isNaN(v) || v < 0) { v = 0; }
-                tile.classList.toggle('is-on', v > 0);
-                pieces += v; if (v > 0) kinds++;
-            });
-            document.getElementById('eq-total').textContent = pieces;
-            document.getElementById('eq-total-text').textContent = pieces
-                ? (pieces === 1 ? 'item' : 'items') + ' · ' + kinds + ' ' + (kinds === 1 ? 'type' : 'types')
-                : 'items selected';
-        }
-        tiles.forEach(t => t.querySelector('.eq-count').addEventListener('input', sync));
-        document.querySelectorAll('.eq-quick [data-preset]').forEach(btn => btn.addEventListener('click', () => {
-            const preset = JSON.parse(btn.dataset.preset || '{}');
-            tiles.forEach(tile => {
-                const input = tile.querySelector('.eq-count');
-                input.value = preset[tile.dataset.field] || 0;
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-            });
-        }));
-        sync();
-    })();
-
     // Show chosen file names inside the drop zones
     document.querySelectorAll('.pk-drop input[type="file"]').forEach(function (input) {
         input.addEventListener('change', function () {
@@ -158,6 +510,8 @@ function adjustQty(fieldId, delta) {
         const todayKey = new Date().toLocaleDateString('en-CA');
         const calendarUrl = @json(route('calendar.data'));
         const cache = {};                               // 'YYYY-MM' -> { counts: {date: n}, items: {date: [{time, facility}]} }
+        const form = input.closest('form');
+        const facilityInputs = Array.from(form?.querySelectorAll('input[name="facility_ids[]"]') || []);
         const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
         const pad = (n) => String(n).padStart(2, '0');
         const keyOf = (y, m, d) => y + '-' + pad(m + 1) + '-' + pad(d);
@@ -165,6 +519,58 @@ function adjustQty(fieldId, delta) {
         const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00') - new Date(a + 'T00:00')) / 864e5);
         const fmt = (key, opts) => new Date(key + 'T00:00').toLocaleDateString(undefined, opts || { weekday: 'short', month: 'short', day: 'numeric' });
         const esc = (t) => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const timeMinutes = value => {
+            if (!value) return null;
+            const [hours, minutes] = value.split(':').map(Number);
+            return Number.isFinite(hours) && Number.isFinite(minutes) ? hours * 60 + minutes : null;
+        };
+        const selectedVenueNames = () => facilityInputs
+            .filter(box => box.checked)
+            .map(box => (box.dataset.name || '').trim().toUpperCase())
+            .filter(Boolean);
+        const isVenueFirst = () => form?.dataset.requestFlow === 'venue_first';
+        const bookingsForDate = date => cache[date.slice(0, 7)]?.items?.[date] || [];
+        const bookingsForSelectedVenues = date => {
+            const selected = selectedVenueNames();
+            return bookingsForDate(date).filter(item => String(item.facility || '').split(',').some(name => selected.includes(name.trim().toUpperCase())));
+        };
+        const calendarBookingsForDate = date => isVenueFirst() ? bookingsForSelectedVenues(date) : bookingsForDate(date);
+        const calendarCountForDate = date => isVenueFirst()
+            ? calendarBookingsForDate(date).length
+            : cache[date.slice(0, 7)]?.counts?.[date] || 0;
+        const intervalFor = item => {
+            const start = timeMinutes(item.start);
+            const end = timeMinutes(item.end);
+            return start === null || end === null ? [0, 1440] : [start, end];
+        };
+        function venuesFullyBookDate(date) {
+            const intervals = bookingsForSelectedVenues(date)
+                .map(intervalFor)
+                .sort((a, b) => a[0] - b[0]);
+            let coveredUntil = 360;
+            for (const [start, end] of intervals) {
+                if (start > coveredUntil) return false;
+                coveredUntil = Math.max(coveredUntil, end);
+                if (coveredUntil >= 1140) return true;
+            }
+            return false;
+        }
+        function venueAvailability(date) {
+            if (form?.dataset.requestFlow !== 'venue_first' || !selectedVenueNames().length) {
+                return { bookings: [], blocked: false };
+            }
+            const bookings = bookingsForSelectedVenues(date);
+            if (mode === 'multi') return { bookings, blocked: venuesFullyBookDate(date) };
+
+            const start = timeMinutes(document.getElementById('start_time')?.value);
+            const end = timeMinutes(document.getElementById('end_time')?.value);
+            const blocked = start !== null && end !== null && end > start
+                && bookings.some(item => {
+                    const [bookedStart, bookedEnd] = intervalFor(item);
+                    return bookedStart < end && bookedEnd > start;
+                });
+            return { bookings, blocked };
+        }
 
         // Whole day = 6+ hours; anything shorter is a half day (morning if it ends by 1 PM, afternoon if it starts at noon or later)
         const mins = (hm) => { if (!hm) return null; const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
@@ -207,15 +613,69 @@ function adjustQty(fieldId, delta) {
         let view = (input.value || minDate).slice(0, 7).split('-').map(Number);
         view = { y: view[0], m: view[1] - 1 };
         let hoverKey = '';
+        let monthLoadError = false;
+        const scheduleHelp = document.getElementById('dp-help');
+
+        function updateScheduleHelp() {
+            if (form?.dataset.requestFlow === 'venue_first') {
+                scheduleHelp.textContent = mode === 'multi'
+                    ? 'Choose the first and last date. Fully booked dates are unavailable; Day 1’s time and equipment apply to the other days unless you edit them.'
+                    : 'Set a time, then choose a date. Dates with a conflict for your selected venue(s) are unavailable.';
+                return;
+            }
+            scheduleHelp.textContent = mode === 'multi'
+                ? 'Click the first and last day (up to ' + MAX_DAYS + ' days), then set venues, times and equipment for each day.'
+                : 'Pick a day on the calendar or type it. Requests need at least 30 days\' notice.';
+        }
+        updateScheduleHelp();
+
+        function updateMonthStatus() {
+            const status = document.getElementById('dp-status');
+            if (monthLoadError) {
+                status.textContent = "Couldn't load booked dates. You can still pick a date.";
+                return;
+            }
+            if (isVenueFirst() && !selectedVenueNames().length) {
+                status.textContent = 'Select a venue first to see its booked dates.';
+                return;
+            }
+            if (grid.classList.contains('is-loading')) {
+                status.textContent = 'Loading booked dates…';
+                return;
+            }
+            const ym = view.y + '-' + pad(view.m + 1);
+            const monthData = cache[ym];
+            const hasBookings = Object.keys(monthData?.items || {}).some(date => calendarCountForDate(date) > 0);
+            status.textContent = hasBookings
+                ? (isVenueFirst() ? 'Reservations for the selected venue(s) are marked on the calendar.' : 'Dates with reservations are marked on the calendar.')
+                : (isVenueFirst() ? 'No reservations for the selected venue(s) this month.' : 'No reservations this month.');
+        }
 
         const startKey = () => input.value;
         const endKey = () => (mode === 'multi' && endInput.value) ? endInput.value : '';
+        const isDateKey = key => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
+            const [year, month, day] = key.split('-').map(Number);
+            const date = new Date(Date.UTC(year, month - 1, day));
+            return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+        };
         const rangeDays = () => {
-            const s = startKey(); if (!s) return [];
-            const e = endKey() || s; const out = [];
+            const s = startKey(); if (!isDateKey(s)) return [];
+            const e = endKey() || s; if (!isDateKey(e) || e < s) return [];
+            const out = [];
             for (let k = s; k <= e && out.length < MAX_DAYS; k = addDays(k, 1)) out.push(k);
             return out;
         };
+        function updateDateValidity() {
+            const conflicts = form?.dataset.requestFlow === 'venue_first'
+                ? rangeDays().filter(date => venueAvailability(date).blocked)
+                : [];
+            const message = conflicts.length
+                ? `The selected venue is unavailable for the requested time on ${conflicts.map(date => fmt(date)).join(', ')}.`
+                : '';
+            input.setCustomValidity(message);
+            endInput.setCustomValidity(message);
+        }
 
         function setValues(start, end) {
             input.value = start || '';
@@ -245,9 +705,7 @@ function adjustQty(fieldId, delta) {
             endInput.disabled = mode === 'single';
             endInput.required = mode === 'multi';
             document.getElementById('dp-start-label').innerHTML = (mode === 'multi' ? 'Start date' : 'Date of Activity') + ' <span class="pk-req">*</span>';
-            document.getElementById('dp-help').textContent = mode === 'multi'
-                ? 'Click the first and last day (up to ' + MAX_DAYS + ' days), then set venues, times and equipment for each day.'
-                : 'Pick a day on the calendar or type it. Requests need at least 30 days\' notice.';
+            updateScheduleHelp();
             grid.setAttribute('aria-label', mode === 'multi' ? 'Choose the first and last day of the event' : 'Choose the date of activity');
             if (mode === 'single') setValues(startKey(), '');
             else { paintGrid(); announce(); }
@@ -257,15 +715,17 @@ function adjustQty(fieldId, delta) {
             const { y, m } = view;
             document.getElementById('dp-month').textContent = monthNames[m] + ' ' + y;
             document.getElementById('dp-prev').disabled = (y + '-' + pad(m + 1)) <= minDate.slice(0, 7);
+            monthLoadError = false;
             grid.classList.add('is-loading');
             document.getElementById('dp-status').textContent = 'Loading booked dates…';
-            loadMonth(y, m).then(data => draw(data), () => {
-                draw({ counts: {}, items: {} });
+            loadMonth(y, m).then(() => draw(), () => {
+                monthLoadError = true;
+                draw();
                 document.getElementById('dp-status').textContent = "Couldn't load booked dates. You can still pick a date.";
             });
         }
 
-        function draw(data) {
+        function draw() {
             const { y, m } = view;
             const first = new Date(y, m, 1).getDay();
             const days = new Date(y, m + 1, 0).getDate();
@@ -275,23 +735,21 @@ function adjustQty(fieldId, delta) {
             }
             for (let d = 1; d <= days; d++) {
                 const key = keyOf(y, m, d);
-                const count = data.counts[key] || 0;
+                const count = calendarCountForDate(key);
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'dp-day' + (count ? ' has-events' : '') + (key === todayKey ? ' is-today' : '');
                 btn.dataset.date = key;
-                btn.dataset.count = count;
                 btn.disabled = key < minDate;
-                btn.innerHTML = d + (count ? '<span class="dp-count">' + count + '</span>' : '');
-                if (count) btn.title = (data.items[key] || []).map(it => it.facility + ' · ' + it.time + (it.span ? ' (' + it.span + ')' : '') + (it.event ? ' — ' + it.event : '')).join('\n') || count + ' reservation(s)';
+                btn.textContent = d;
+                if (count) btn.title = (calendarBookingsForDate(key) || []).map(it => it.facility + ' · ' + it.time + (it.span ? ' (' + it.span + ')' : '') + (it.event ? ' — ' + it.event : '')).join('\n');
+                btn.dataset.defaultTitle = btn.title;
                 btn.addEventListener('click', () => pick(key));
                 btn.addEventListener('mouseenter', () => { if (mode === 'multi' && startKey() && !endKey()) { hoverKey = key; paintGrid(); } });
                 grid.append(btn);
             }
             grid.onmouseleave = () => { if (hoverKey) { hoverKey = ''; paintGrid(); } };
             grid.classList.remove('is-loading');
-            const booked = Object.keys(data.counts).length;
-            document.getElementById('dp-status').textContent = booked ? booked + ' day' + (booked > 1 ? 's' : '') + ' this month already have reservations.' : 'No reservations yet this month.';
             paintGrid();
             announce();
         }
@@ -301,7 +759,16 @@ function adjustQty(fieldId, delta) {
             const s = startKey(), e = endKey();
             const previewEnd = (mode === 'multi' && s && !e && hoverKey > s && daysBetween(s, hoverKey) < MAX_DAYS) ? hoverKey : '';
             grid.querySelectorAll('.dp-day[data-date]').forEach(btn => {
-                const k = btn.dataset.date, count = +btn.dataset.count;
+                const k = btn.dataset.date, count = calendarCountForDate(k);
+                btn.classList.toggle('has-events', count > 0);
+                const venueState = venueAvailability(k);
+                const selectedNames = selectedVenueNames();
+                const venueNames = [...new Set(venueState.bookings.flatMap(item => String(item.facility || '').split(',').map(name => name.trim()).filter(name => selectedNames.includes(name.toUpperCase()))))];
+                btn.classList.toggle('has-venue-booking', venueState.bookings.length > 0);
+                btn.disabled = k < minDate || venueState.blocked;
+                btn.title = venueNames.length
+                    ? `${venueNames.join(', ')} booked: ${venueState.bookings.map(item => item.time || 'time not set').join('; ')}`
+                    : isVenueFirst() ? '' : btn.dataset.defaultTitle || '';
                 const isEdge = k === s || (e && k === e);
                 const inRange = e && k > s && k < e;
                 const preview = previewEnd && k > s && k <= previewEnd;
@@ -310,9 +777,13 @@ function adjustQty(fieldId, delta) {
                 btn.classList.toggle('is-preview', !!preview && !isEdge);
                 btn.setAttribute('aria-pressed', (isEdge || inRange) ? 'true' : 'false');
                 btn.setAttribute('aria-label', fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })
-                    + (count ? ', ' + count + ' reservation' + (count > 1 ? 's' : '') : ', no reservations')
+                    + (count ? ', has reservations' : ', no reservations')
+                    + (venueNames.length ? `, selected venue booked: ${venueNames.join(', ')}` : '')
+                    + (venueState.blocked ? ', unavailable for the selected venue and time' : '')
                     + (btn.disabled ? ', not available' : '') + (k === s && e ? ', first day' : '') + (k === e ? ', last day' : ''));
             });
+            updateMonthStatus();
+            updateDateValidity();
         }
 
         function pick(key) {
@@ -325,12 +796,20 @@ function adjustQty(fieldId, delta) {
                 status.textContent = 'A multi-day event can last at most ' + MAX_DAYS + ' days — pick an earlier last day.';
                 return;
             }
+            const blockedDay = Array.from({ length: daysBetween(s, key) + 1 }, (_, index) => addDays(s, index))
+                .find(date => venueAvailability(date).blocked);
+            if (blockedDay) {
+                status.textContent = 'The selected venue is fully booked on ' + fmt(blockedDay) + '. Choose a range without that date.';
+                return;
+            }
             hoverKey = '';
             setValues(s, key);
         }
 
+        let announcementVersion = 0;
         // Tell the "On these days" panel, venue board and summary which days are chosen
         function announce() {
+            const version = ++announcementVersion;
             const days = rangeDays();
             const span = document.getElementById('dp-span');
             if (mode === 'multi' && days.length > 1) {
@@ -342,28 +821,40 @@ function adjustQty(fieldId, delta) {
             } else {
                 span.hidden = true;
             }
-            Promise.all([...new Set(days.map(k => k.slice(0, 7)))].map(ym => loadKey(ym + '-01'))).then(() => {
+            const publish = () => {
+                if (version !== announcementVersion) return;
                 const perDay = days.map(k => ({ date: k, items: (cache[k.slice(0, 7)] || { items: {} }).items[k] || [], count: (cache[k.slice(0, 7)] || { counts: {} }).counts[k] || 0 }));
                 showDays(perDay);
+                paintGrid();
                 document.dispatchEvent(new CustomEvent('dp:range', { detail: { start: days[0] || '', end: days[days.length - 1] || '', days: perDay } }));
-            });
+            };
+            publish();
+            Promise.all([...new Set(days.map(k => k.slice(0, 7)))].map(ym => loadKey(ym + '-01'))).then(publish);
         }
 
         // "On this day" / "On these days": what's already booked, flagging the venue you picked
         function showDays(perDay) {
             const box = document.getElementById('dp-dayinfo');
             if (!perDay.length) { box.innerHTML = '<h3>On this day</h3><p>Pick a date to see what\'s already booked.</p>'; return; }
-            const venues = Array.from(document.querySelectorAll('input[name="facility_ids[]"]:checked')).map(input => input.dataset.name);
+            const venues = selectedVenueNames();
             const multi = perDay.length > 1;
             let html = '<h3>' + (multi ? 'On these days' : fmt(perDay[0].date, { weekday: 'short', month: 'long', day: 'numeric' })) + '</h3>';
-            const busy = perDay.filter(d => d.count || d.items.length);
+            if (isVenueFirst() && !venues.length) {
+                box.innerHTML = html + '<p>Select a venue in the previous step to see relevant reservations.</p>';
+                return;
+            }
+            const visibleDays = perDay.map(day => {
+                const items = isVenueFirst() ? bookingsForSelectedVenues(day.date) : day.items;
+                return { ...day, items, count: isVenueFirst() ? items.length : day.count };
+            });
+            const busy = visibleDays.filter(d => d.count || d.items.length);
             if (!busy.length) {
-                html += '<p class="dp-free"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>No reservations yet — ' + (multi ? 'all ' + perDay.length + ' days are open.' : 'this date is open.') + '</p>';
+                html += '<p class="dp-free"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>No reservations' + (isVenueFirst() ? ' for the selected venue(s)' : ' yet') + ' — ' + (multi ? 'all ' + perDay.length + ' days are open.' : 'this date is open.') + '</p>';
             } else {
                 let clashDays = 0;
                 busy.forEach(d => {
                     if (multi) html += '<span class="dp-date-head">' + esc(fmt(d.date)) + '</span>';
-                    const list = d.items.length ? d.items : [{ time: '', facility: d.count + ' reservation(s)' }];
+                    const list = d.items.length ? d.items : [{ time: '', facility: 'Reservation' }];
                     html += '<ul>' + list.map(it => {
                         const bookedFacilities = it.facility.split(',').map(name => name.trim().toUpperCase());
                         const clash = venues.some(venue => bookedFacilities.includes(venue.toUpperCase()));
@@ -371,7 +862,6 @@ function adjustQty(fieldId, delta) {
                         return '<li class="bk-item' + (clash ? ' is-clash' : '') + '">' + window.dpBookingHtml(it, { facility: true }) + '</li>';
                     }).join('') + '</ul>';
                 });
-                if (multi) html += '<p class="u-mt-8">' + (perDay.length - busy.length) + ' of ' + perDay.length + ' days have no reservations.</p>';
                 if (clashDays) html += '<p class="dp-warn">A selected facility has an existing reservation in this schedule. GSU will review availability before approval.</p>';
             }
             box.innerHTML = html;
@@ -382,17 +872,30 @@ function adjustQty(fieldId, delta) {
         document.getElementById('dp-next').addEventListener('click', () => { view.m++; if (view.m > 11) { view.m = 0; view.y++; } render(); });
         // Typing a date moves the calendar to it
         function onTyped() {
-            if (endInput.value && input.value && endInput.value < input.value) endInput.value = '';
+            if (isDateKey(endInput.value) && isDateKey(input.value) && endInput.value < input.value) endInput.value = '';
             const key = input.value;
-            if (key) {
+            if (isDateKey(key)) {
                 const [yy, mm] = key.split('-').map(Number);
-                if (yy !== view.y || mm - 1 !== view.m) { view = { y: yy, m: mm - 1 }; render(); return; }
+                if (yy !== view.y || mm - 1 !== view.m) { view = { y: yy, m: mm - 1 }; render(); }
             }
             paintGrid(); announce();
         }
+        input.addEventListener('input', onTyped);
+        endInput.addEventListener('input', onTyped);
         input.addEventListener('change', onTyped);
         endInput.addEventListener('change', onTyped);
-        document.querySelectorAll('input[name="facility_ids[]"]').forEach(input => input.addEventListener('change', announce));
+        facilityInputs.forEach(input => input.addEventListener('change', () => {
+            paintGrid();
+            announce();
+        }));
+        ['start_time', 'end_time'].forEach(id => {
+            document.getElementById(id)?.addEventListener('input', paintGrid);
+            document.getElementById(id)?.addEventListener('change', paintGrid);
+        });
+        form?.addEventListener('request-flow:change', () => {
+            updateScheduleHelp();
+            paintGrid();
+        });
 
         // Restore "Several days" after a validation error that kept old('date_end')
         if (mode === 'multi') setMode('multi');
@@ -412,23 +915,15 @@ function adjustQty(fieldId, delta) {
             id: input.value,
             name: input.dataset.name || input.value,
             disabled: input.disabled,
-            selected: input.checked,
             rate: input.dataset.rentalFee || '',
             perHead: input.dataset.perHead === '1',
             capacity: input.dataset.capacity || '',
+            images: input.dataset.previewImages || '[]',
+            location: input.dataset.previewLocation || '',
             suggestions: input.dataset.equipment || '[]',
         }));
-        const equipmentOptions = Array.from(form.querySelectorAll('.eq-tile')).map(tile => ({
-            field: tile.dataset.field,
-            label: tile.querySelector('.eq-name')?.textContent.trim() || tile.dataset.field,
-            value: tile.querySelector('.eq-count')?.value || '0',
-        }));
-        const sourceOtherEquipment = Array.from(form.querySelectorAll('#eqo-list .eqo-row')).map(row => ({
-            name: row.querySelector('input[type="text"]')?.value || '',
-            qty: row.querySelector('.eqo-qty')?.value || '1',
-        })).filter(row => row.name.trim());
         const globalControls = Array.from(form.querySelectorAll(
-            '#start_time, #end_time, input[name="facility_ids[]"], .eq-count, input[name^="other_equipment["]'
+            '#start_time, #end_time, input[name="facility_ids[]"]'
         )).map(input => ({ input, disabled: input.disabled }));
         const previousSchedules = @json(old('daily_schedules', []));
         const oldByDate = new Map((Array.isArray(previousSchedules) ? previousSchedules : [])
@@ -454,9 +949,12 @@ function adjustQty(fieldId, delta) {
         };
         const shortDate = date => new Date(date + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
-        const setGlobalInputs = enabled => globalControls.forEach(({ input, disabled }) => {
-            input.disabled = enabled ? disabled : true;
-        });
+        const setGlobalInputs = enabled => {
+            globalControls.forEach(({ input, disabled }) => {
+                input.disabled = enabled ? disabled : true;
+            });
+            singleVenueEquipmentWidget?.setEnabled(enabled);
+        };
         const formatDate = date => new Date(date + 'T00:00').toLocaleDateString(undefined, {
             weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
         });
@@ -495,18 +993,12 @@ function adjustQty(fieldId, delta) {
                     start_time: card.querySelector(`[name="daily_schedules[${index}][start_time]"]`)?.value || '',
                     end_time: card.querySelector(`[name="daily_schedules[${index}][end_time]"]`)?.value || '',
                     facility_ids: Array.from(card.querySelectorAll('[data-daily-venue-group] input[type="checkbox"]:checked')).map(box => box.value),
-                    ...Object.fromEntries(equipmentOptions.map(option => [
-                        option.field,
-                        card.querySelector(`[name="daily_schedules[${index}][${option.field}]"]`)?.value || '0',
-                    ])),
-                    other_equipment: Array.from(card.querySelectorAll('.daily-other-row')).map(row => ({
-                        name: row.querySelector('input[type="text"]')?.value || '',
-                        qty: row.querySelector('input[type="number"]')?.value || '1',
-                    })).filter(row => row.name.trim()),
+                    venue_equipment: card._venueEquipmentWidget?.readValues() || {},
                 };
         }
 
         function createCard(date, index, saved, defaults, linked = false) {
+            const venueFirst = form.dataset.requestFlow === 'venue_first';
             const card = document.createElement('section');
             card.className = 'daily-schedule-card';
             card.dataset.date = date;
@@ -531,7 +1023,7 @@ function adjustQty(fieldId, delta) {
             venueGroup.className = 'daily-venue-group';
             venueGroup.dataset.dailyVenueGroup = String(index);
             const venueLegend = document.createElement('legend');
-            venueLegend.textContent = 'Venues';
+            venueLegend.textContent = venueFirst ? 'Selected venues (same each day)' : 'Venues';
             venueGroup.appendChild(venueLegend);
             const venueOptionsList = document.createElement('div');
             venueOptionsList.className = 'daily-venue-options';
@@ -544,17 +1036,23 @@ function adjustQty(fieldId, delta) {
                 checkbox.name = `daily_schedules[${index}][facility_ids][]`;
                 checkbox.value = venue.id;
                 checkbox.checked = selectedIds.includes(String(venue.id));
-                checkbox.disabled = venue.disabled;
+                checkbox.disabled = venue.disabled || venueFirst;
                 checkbox.dataset.dailyVenue = '';
                 checkbox.dataset.name = venue.name;
                 checkbox.dataset.rentalFee = venue.rate;
                 checkbox.dataset.perHead = venue.perHead ? '1' : '';
                 checkbox.dataset.capacity = venue.capacity;
+                checkbox.dataset.venuePreviewInput = '';
+                checkbox.dataset.previewImages = venue.images;
+                checkbox.dataset.previewLocation = venue.location;
                 checkbox.dataset.equipment = venue.suggestions;
                 const name = document.createElement('span');
                 name.textContent = venue.name;
                 label.append(checkbox, name);
                 venueOptionsList.appendChild(label);
+                if (venueFirst && checkbox.checked) {
+                    venueOptionsList.appendChild(input('hidden', checkbox.name, venue.id));
+                }
             });
             venueGroup.appendChild(venueOptionsList);
             const venueError = document.createElement('p');
@@ -583,6 +1081,7 @@ function adjustQty(fieldId, delta) {
                 const startMinute = start ? Number(start.slice(0, 2)) * 60 + Number(start.slice(3, 5)) : null;
                 const endMinute = end ? Number(end.slice(0, 2)) * 60 + Number(end.slice(3, 5)) : null;
                 if (!selected.length || startMinute === null || endMinute === null || endMinute <= startMinute) {
+                    times.querySelectorAll('input[type="time"]').forEach(field => field.setCustomValidity(''));
                     availabilityNote.hidden = true;
                     return;
                 }
@@ -602,6 +1101,10 @@ function adjustQty(fieldId, delta) {
                 availabilityNote.textContent = clashes.length
                     ? 'A selected venue has a reservation that overlaps this time. Choose another time or venue.'
                     : 'No overlapping reservations found for the selected venues at this time.';
+                const error = venueFirst && !linked && clashes.length
+                    ? 'A selected venue is booked during this time. Choose another time to continue.'
+                    : '';
+                times.querySelectorAll('input[type="time"]').forEach(field => field.setCustomValidity(error));
             };
             venueGroup.addEventListener('change', updateAvailability);
             times.addEventListener('input', updateAvailability);
@@ -609,66 +1112,26 @@ function adjustQty(fieldId, delta) {
 
             const equipmentHeading = document.createElement('h4');
             equipmentHeading.className = 'daily-schedule-subheading';
-            equipmentHeading.textContent = 'Equipment';
+            equipmentHeading.textContent = 'Facilities / equipment by venue';
             card.appendChild(equipmentHeading);
-            const equipmentGrid = document.createElement('div');
-            equipmentGrid.className = 'daily-equipment-grid';
-            equipmentOptions.forEach(option => {
-                const tile = document.createElement('div');
-                tile.className = 'daily-equipment-item';
-                const quantity = input(
-                    'number',
-                    `daily_schedules[${index}][${option.field}]`,
-                    saved[option.field] ?? defaults[option.field] ?? '0',
-                    option.label
-                );
-                quantity.min = '0';
-                quantity.inputMode = 'numeric';
-                const label = document.createElement('label');
-                label.textContent = option.label;
-                label.appendChild(quantity);
-                tile.appendChild(label);
-                equipmentGrid.appendChild(tile);
-            });
-            card.appendChild(equipmentGrid);
-
-            const otherHeading = document.createElement('h4');
-            otherHeading.className = 'daily-schedule-subheading';
-            otherHeading.textContent = 'Other equipment';
-            card.appendChild(otherHeading);
-            const otherList = document.createElement('div');
-            otherList.className = 'daily-other-list';
-            const addOther = document.createElement('button');
-            addOther.type = 'button';
-            addOther.className = 'pk-btn-outline daily-add-other';
-            addOther.textContent = 'Add equipment';
-            let otherIndex = 0;
-            const addOtherRow = (item = {}) => {
-                if (otherList.children.length >= 10) return;
-                const row = document.createElement('div');
-                row.className = 'daily-other-row';
-                row.dataset.otherIndex = String(otherIndex);
-                const nameInput = input('text', `daily_schedules[${index}][other_equipment][${otherIndex}][name]`, item.name || '');
-                nameInput.maxLength = 100;
-                nameInput.placeholder = 'Equipment name';
-                nameInput.setAttribute('aria-label', 'Other equipment name');
-                const quantity = input('number', `daily_schedules[${index}][other_equipment][${otherIndex}][qty]`, item.qty || '1');
-                quantity.min = '1';
-                quantity.max = '10000';
-                quantity.setAttribute('aria-label', 'Quantity');
-                const remove = document.createElement('button');
-                remove.type = 'button';
-                remove.className = 'daily-remove-other';
-                remove.textContent = 'Remove';
-                remove.addEventListener('click', () => row.remove());
-                row.append(nameInput, quantity, remove);
-                otherList.appendChild(row);
-                otherIndex++;
-                addOther.disabled = otherList.children.length >= 10;
-            };
-            (saved.other_equipment ?? defaults.other_equipment ?? []).forEach(addOtherRow);
-            addOther.addEventListener('click', () => addOtherRow());
-            card.append(otherList, addOther);
+            const equipmentHost = document.createElement('div');
+            equipmentHost.className = 'daily-venue-equipment';
+            const dailyEquipmentWidget = createVenueEquipmentWidget(
+                equipmentHost,
+                equipmentPanelTemplate,
+                () => Array.from(venueGroup.querySelectorAll('input[type="checkbox"]:checked')).map(box => ({
+                    id: box.value,
+                    name: box.dataset.name || box.value,
+                    suggestions: box.dataset.equipment || '{}',
+                })),
+                `daily_schedules[${index}][venue_equipment]`,
+                saved.venue_equipment ?? defaults.venue_equipment ?? {},
+                `daily-${index}`
+            );
+            card._venueEquipmentWidget = dailyEquipmentWidget;
+            dailyEquipmentWidget.refresh();
+            card.appendChild(equipmentHost);
+            venueGroup.addEventListener('change', dailyEquipmentWidget.refresh);
 
             venueGroup.addEventListener('change', () => {
                 venueError.hidden = venueGroup.querySelector('input[type="checkbox"]:checked') !== null;
@@ -693,7 +1156,9 @@ function adjustQty(fieldId, delta) {
                 card.classList.add('is-main');
                 const note = document.createElement('p');
                 note.className = 'daily-card-note';
-                note.textContent = 'The other days copy this schedule unless you edit them.';
+                note.textContent = form.dataset.requestFlow === 'venue_first'
+                    ? 'Selected venues stay the same; Day 1’s time and equipment copy to the other days. Edit a day for exceptions.'
+                    : 'The other days copy this schedule unless you edit them.';
                 head.appendChild(note);
             } else {
                 const toggle = document.createElement('button');
@@ -754,8 +1219,12 @@ function adjustQty(fieldId, delta) {
         const fromMain = event => event.target.closest('.daily-schedule-card.is-main');
         cardList.addEventListener('input', event => { if (fromMain(event)) syncLinked(); });
         cardList.addEventListener('change', event => { if (fromMain(event)) syncLinked(); });
+        cardList.addEventListener('input', event => {
+            const card = event.target.closest('.daily-schedule-card:not(.is-main)');
+            if (form.dataset.requestFlow === 'venue_first' && card) customDates.add(card.dataset.date);
+        });
         cardList.addEventListener('click', event => {
-            if (event.target.closest('.daily-add-other, .daily-remove-other') && fromMain(event)) { syncLinked(); return; }
+            if (event.target.closest('.daily-add-other, .daily-remove-other, .eqo-add, .eqo-remove') && fromMain(event)) { syncLinked(); return; }
             const toggle = event.target.closest('[data-daily-toggle]');
             if (!toggle) return;
             const card = toggle.closest('.daily-schedule-card');
@@ -777,7 +1246,9 @@ function adjustQty(fieldId, delta) {
             cardList.dispatchEvent(new Event('input', { bubbles: true }));
         });
 
+        let renderedDays = [];
         function render(days) {
+            renderedDays = days;
             const dates = days.map(day => day.date).filter(Boolean);
             const multi = dates.length > 1;
             bookingsByDate = new Map(days.map(day => [day.date, day.items || []]));
@@ -789,8 +1260,13 @@ function adjustQty(fieldId, delta) {
             form.dispatchEvent(new Event('form-wizard:refresh'));
             // Number top-level sections; skip only the single-day ones in multi-day mode (the wizard hides
             // every inactive step, so `hidden` can't be used to tell which sections are in play)
-            Array.from(form.querySelectorAll('.pk-step'))
-                .filter(step => !step.parentElement.closest('.pk-step') && !(multi && step.matches('[data-single-day-step]')))
+            const allSteps = Array.from(form.querySelectorAll('.pk-step'))
+                .filter(step => !step.parentElement.closest('.pk-step'));
+            const originalStepOrder = new Map(allSteps.map((step, index) => [step, index]));
+            allSteps
+                .filter(step => !(multi && step.matches('[data-single-day-step]')))
+                .sort((a, b) => Number(a.dataset.wizardOrder ?? originalStepOrder.get(a))
+                    - Number(b.dataset.wizardOrder ?? originalStepOrder.get(b)))
                 .forEach((step, index) => {
                 const number = step.querySelector('.pk-step-num');
                 if (number) number.textContent = String(index + 1).padStart(2, '0');
@@ -806,9 +1282,8 @@ function adjustQty(fieldId, delta) {
             const defaults = {
                 start_time: form.querySelector('#start_time')?.value || '',
                 end_time: form.querySelector('#end_time')?.value || '',
-                facility_ids: venueOptions.filter(venue => venue.selected).map(venue => venue.id),
-                ...Object.fromEntries(equipmentOptions.map(option => [option.field, option.value])),
-                other_equipment: sourceOtherEquipment,
+                facility_ids: Array.from(form.querySelectorAll('input[name="facility_ids[]"]:checked')).map(input => input.value),
+                venue_equipment: singleVenueEquipmentWidget?.readValues() || {},
             };
             let main = null;
             dates.forEach((date, index) => {
@@ -818,12 +1293,16 @@ function adjustQty(fieldId, delta) {
                 cardList.appendChild(card);
                 if (index === 0) main = readCard(card);
             });
+            form.dispatchEvent(new Event('venue-preview:refresh'));
             updateToolbar();
             form.dispatchEvent(new Event('form:fields-ready'));
             cardList.dispatchEvent(new Event('input', { bubbles: true }));
         }
 
         document.addEventListener('dp:range', event => render(event.detail.days || []));
+        form.addEventListener('request-flow:change', () => {
+            if (renderedDays.length) render(renderedDays);
+        });
         const startDate = form.querySelector('#date_activity')?.value;
         const endDate = form.querySelector('#date_end')?.value;
         if (startDate && endDate && endDate > startDate) {
@@ -946,16 +1425,25 @@ function adjustQty(fieldId, delta) {
         const purpose = $('purpose').value.trim();
         setText($('sum-purpose'), purpose.length > 90 ? purpose.slice(0, 90) + '…' : purpose, '—');
         setText($('sum-persons'), $('number_of_persons')?.value, '—');
+        const equipmentSummary = (allocations, dayLabel = '') => Object.entries(allocations).flatMap(([, values]) => {
+            const prefix = dayLabel;
+            const listed = venueEquipmentOptions
+                .filter(option => parseInt(values[option.field] || '0', 10) > 0)
+                .map(option => `${prefix}${values[option.field]} × ${option.label}`);
+            const other = (values.other_equipment || [])
+                .filter(item => item.name.trim() && parseInt(item.qty || '0', 10) > 0)
+                .map(item => `${prefix}${item.qty} × ${item.name}`);
+            const catalog = requestableEquipment
+                .filter(item => parseInt(values.catalog_equipment?.[item.id] || '0', 10) > 0)
+                .map(item => `${prefix}${values.catalog_equipment[item.id]} × ${item.name}`);
+            return [...listed, ...other, ...catalog];
+        });
         const equip = dailyCards.length
-            ? dailyCards.flatMap(card => {
-                const date = card.querySelector('h3')?.textContent || 'Day';
-                return Array.from(card.querySelectorAll('.daily-equipment-item input, .daily-other-row input[type="number"]'))
-                    .filter(i => parseInt(i.value || '0', 10) > 0)
-                    .map(i => date + ': ' + i.value + ' × ' + (i.closest('label')?.firstChild?.textContent.trim() || i.closest('.daily-other-row')?.querySelector('input[type="text"]')?.value || 'Equipment'));
-            })
-            : Array.from(form.querySelectorAll('.eq-count'))
-                .filter(i => parseInt(i.value || '0', 10) > 0 && i.dataset.label)
-                .map(i => i.value + ' × ' + i.dataset.label);
+            ? dailyCards.flatMap(card => equipmentSummary(
+                card._venueEquipmentWidget?.readValues() || {},
+                (card.querySelector('.daily-card-head h3')?.textContent || 'Day') + ' · '
+            ))
+            : equipmentSummary(singleVenueEquipmentWidget?.readValues() || {});
         setText($('sum-equip'), equip.join(', '), 'None');
     }
     form.addEventListener('input', render);

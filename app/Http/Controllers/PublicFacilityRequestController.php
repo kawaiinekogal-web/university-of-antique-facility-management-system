@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Traits\SubmitsFacilitiesForm;
 use App\Http\Requests\StoreFacilitiesUtilizationRequest;
 use App\Mail\GuestRequestTrackingNumber;
+use App\Models\Equipment;
 use App\Models\Facility;
 use App\Models\FormSubmission;
 use App\Models\User;
@@ -12,6 +13,7 @@ use App\Rules\PersonName;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
 use Throwable;
@@ -28,25 +30,41 @@ class PublicFacilityRequestController extends Controller
     use SubmitsFacilitiesForm;
 
     private const WALK_IN_EMAIL = 'walk-in-guest@ua-fms.local';
+    private const EMAIL_CODE_COOLDOWN_SECONDS = 60;
 
     public function sendEmailCode(Request $request)
     {
         $validated = $request->validate(['email' => 'required|email:rfc|max:160']);
+        $email = strtolower(trim($validated['email']));
+        $cooldownKey = 'guest-email-code:' . hash('sha256', $email);
+
+        if (RateLimiter::tooManyAttempts($cooldownKey, 1)) {
+            $retryAfter = max(1, RateLimiter::availableIn($cooldownKey));
+
+            return response()->json([
+                'status' => 'cooldown',
+                'message' => "Please wait {$retryAfter} seconds before requesting another code.",
+                'retry_after' => $retryAfter,
+            ], 429)->header('Retry-After', (string) $retryAfter);
+        }
+
         $code = (string) random_int(100000, 999999);
 
         $request->session()->put('guest_email_verification', [
-            'email' => strtolower($validated['email']),
+            'email' => $email,
             'code' => $code,
             'expires_at' => now()->addMinutes(10)->timestamp,
         ]);
 
         Mail::raw(
             "Your University of Antique facility request email verification code is {$code}. It expires in 10 minutes.",
-            fn ($message) => $message->to($validated['email'])
+            fn ($message) => $message->to($email)
                 ->subject('UA Facility Request - Email Verification Code')
         );
+        RateLimiter::hit($cooldownKey, self::EMAIL_CODE_COOLDOWN_SECONDS);
 
-        return response()->json(['status' => 'sent']);
+        return response()->json(['status' => 'sent'])
+            ->header('Retry-After', (string) self::EMAIL_CODE_COOLDOWN_SECONDS);
     }
 
     public function verifyEmailCode(Request $request)
@@ -97,8 +115,12 @@ class PublicFacilityRequestController extends Controller
             ->forRentalRequests()
             ->orderBy('name')
             ->get();
+        $requestableEquipment = Equipment::where('is_active', true)
+            ->where('is_requestable', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
-        return view('public.request-facility', compact('coreFacilities'));
+        return view('public.request-facility', compact('coreFacilities', 'requestableEquipment'));
     }
 
     public function store(StoreFacilitiesUtilizationRequest $request)

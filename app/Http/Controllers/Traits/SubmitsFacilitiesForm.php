@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Traits;
 
 use App\Http\Requests\StoreFacilitiesUtilizationRequest;
+use App\Models\Equipment;
 use App\Models\Facility;
 use App\Models\FormSubmission;
 use App\Services\NotificationService;
 use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 trait SubmitsFacilitiesForm
 {
@@ -33,6 +35,13 @@ trait SubmitsFacilitiesForm
                 ->map(fn (int $facilityId) => $facilitiesById->get($facilityId))
                 ->filter()
                 ->values();
+            $venueEquipment = $this->venueEquipmentData($schedule, $facilitiesById);
+            $equipmentTotals = $venueEquipment
+                ? FormSubmission::aggregateVenueEquipment($venueEquipment)
+                : [
+                    'equipment' => $this->equipmentData($schedule),
+                    'equipment_others' => $this->otherEquipmentRows($schedule),
+                ];
 
             return [
                 'date' => $schedule['date'],
@@ -42,8 +51,9 @@ trait SubmitsFacilitiesForm
                 ],
                 'facility_ids' => $facilityIds,
                 'facility_names' => $facilities->pluck('name')->all(),
-                'equipment' => $this->equipmentData($schedule),
-                'equipment_others' => FormSubmission::otherEquipmentFrom($schedule),
+                'equipment' => $equipmentTotals['equipment'],
+                'equipment_others' => $equipmentTotals['equipment_others'],
+                'venue_equipment' => $venueEquipment,
             ];
         }, $validated['daily_schedules'] ?? []);
 
@@ -57,6 +67,13 @@ trait SubmitsFacilitiesForm
             ->values();
         $facilityNames = $facilities->pluck('name')->all();
         $firstSchedule = $dailySchedules[0] ?? null;
+        $venueEquipment = $dailySchedules ? [] : $this->venueEquipmentData($validated, $facilitiesById);
+        $equipmentTotals = $venueEquipment
+            ? FormSubmission::aggregateVenueEquipment($venueEquipment)
+            : [
+                'equipment' => $this->equipmentData($validated),
+                'equipment_others' => $this->otherEquipmentRows($validated),
+            ];
 
         // Handle payment attachment upload
         $paymentAttachmentPath = null;
@@ -101,9 +118,10 @@ trait SubmitsFacilitiesForm
                 $validated['province'] ?? null,
                 $validated['country'] ?? null,
             ])->filter()->implode(', '),
-            'equipment'       => $firstSchedule['equipment'] ?? $this->equipmentData($validated),
+            'equipment'       => $firstSchedule['equipment'] ?? $equipmentTotals['equipment'],
             // "Other equipment" rows (Add item); read by bookings, PDFs, tickets and the records ledger
-            'equipment_others' => $firstSchedule['equipment_others'] ?? $this->otherEquipmentRows($validated),
+            'equipment_others' => $firstSchedule['equipment_others'] ?? $equipmentTotals['equipment_others'],
+            ...($venueEquipment ? ['venue_equipment' => $venueEquipment] : []),
             ...($dailySchedules ? ['daily_schedules' => $dailySchedules] : []),
         ];
 
@@ -129,10 +147,18 @@ trait SubmitsFacilitiesForm
 
         $notifications = app(NotificationService::class);
         $notifications->notifyFormSubmitted($user->id, $submission->id);
+        $requesterName = $this->requesterType() === 'guest'
+            ? trim((string) $request->input('client_name', ''))
+            : trim((string) $user->name);
+        $teamMessage = $this->requesterType() === 'guest'
+            ? ($requesterName !== ''
+                ? "Guest {$requesterName} submitted a new utilization request."
+                : 'A guest submitted a new utilization request.')
+            : "{$requesterName} from {$this->requesterUnit()} submitted a new utilization request.";
         $notifications->notifyFacilityTeam(
             'form_pending_admin',
             'New facilities request from ' . $this->requesterType(),
-            $this->requesterUnit() . ' submitted a new utilization request.',
+            $teamMessage,
             ['submission_id' => $submission->id]
         );
 
@@ -145,8 +171,38 @@ trait SubmitsFacilitiesForm
     {
         $rows = FormSubmission::otherEquipmentFrom($validated);
         $legacy = trim((string) ($validated['equipment_other'] ?? ''));
+        $catalog = $this->catalogEquipmentRows($validated);
 
-        return $legacy === '' ? $rows : [...$rows, ['name' => $legacy, 'qty' => 1]];
+        return [
+            ...$rows,
+            ...($legacy === '' ? [] : [['name' => $legacy, 'qty' => 1]]),
+            ...$catalog,
+        ];
+    }
+
+    private function catalogEquipmentRows(array $validated): array
+    {
+        $quantities = collect($validated['catalog_equipment'] ?? [])
+            ->filter(fn ($quantity) => (int) $quantity > 0);
+        if ($quantities->isEmpty()) {
+            return [];
+        }
+
+        $equipment = Equipment::whereIn('id', $quantities->keys())
+            ->where('is_active', true)
+            ->where('is_requestable', true)
+            ->get()
+            ->keyBy('id');
+        if ($equipment->count() !== $quantities->count()) {
+            throw ValidationException::withMessages([
+                'equipment_catalog' => 'An equipment option is no longer available. Refresh the form and try again.',
+            ]);
+        }
+
+        return $quantities->map(fn ($quantity, $id) => [
+            'name' => $equipment->get((int) $id)->name,
+            'qty' => (int) $quantity,
+        ])->values()->all();
     }
 
     private function equipmentData(array $input): array
@@ -160,6 +216,26 @@ trait SubmitsFacilitiesForm
             'sound' => (int) ($input['qty_sound'] ?? 0),
             'led' => (int) ($input['qty_led'] ?? 0),
         ];
+    }
+
+    private function venueEquipmentData(array $input, \Illuminate\Support\Collection $facilitiesById): array
+    {
+        $venueEquipment = [];
+        foreach ($input['venue_equipment'] ?? [] as $facilityId => $data) {
+            $facility = $facilitiesById->get((int) $facilityId);
+            if (! $facility) {
+                throw new \LogicException('Validated equipment must reference a selected facility.');
+            }
+
+            $venueEquipment[(string) $facility->id] = [
+                'facility_id' => $facility->id,
+                'facility_name' => $facility->name,
+                'equipment' => $this->equipmentData($data),
+                'equipment_others' => $this->otherEquipmentRows($data),
+            ];
+        }
+
+        return $venueEquipment;
     }
 
     protected function handleIndexFacilities()

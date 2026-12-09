@@ -12,7 +12,9 @@ use App\Models\MaintenanceLog;
 use App\Models\MaintenanceTicket;
 use App\Models\MaintenanceTicketMessage;
 use App\Models\Notification;
+use App\Models\Organization;
 use App\Models\Signatory;
+use App\Models\SiteSetting;
 use App\Models\StaffAssignment;
 use App\Models\User;
 use App\Observers\AuditObserver;
@@ -56,7 +58,9 @@ class AppServiceProvider extends ServiceProvider
             MaintenanceLog::class,
             FormControl::class,
             FormSubmission::class,
+            Organization::class,
             Signatory::class,
+            SiteSetting::class,
             MaintenanceTicketMessage::class,
             Notification::class,
         ] as $model) {

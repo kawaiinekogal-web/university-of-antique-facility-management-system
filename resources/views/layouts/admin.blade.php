@@ -46,6 +46,9 @@
             'links' => [
                 ['label' => 'Users', 'route' => 'admin.users.index', 'icon' => 'users'],
                 ['label' => 'Colleges', 'route' => 'admin.colleges.index', 'icon' => 'building'],
+                ['label' => 'Organizations', 'route' => 'admin.organizations.index', 'icon' => 'building'],
+                ['label' => 'Requestable equipment', 'route' => 'admin.equipment.index', 'icon' => 'building'],
+                ['label' => 'Signatories', 'route' => 'admin.signatories.index', 'icon' => 'users'],
                 ['label' => 'Homepage', 'route' => 'admin.settings.edit', 'icon' => 'edit'],
             ],
         ],
@@ -53,7 +56,7 @@
     // Facility and repair staff use the same shell with only the links their routes allow (see routes/web.php groups)
     $shellRole   = auth()->user()?->role;
     $repairLinks = ['admin.dashboard', 'admin.repair-records.index', 'admin.maintenance-tickets.index', 'admin.maintenance-tickets.completed'];
-    $adminOnly   = ['admin.users.index', 'admin.users.create', 'admin.audit-logs.index', 'admin.colleges.index', 'admin.settings.edit'];
+    $adminOnly   = ['admin.users.index', 'admin.users.create', 'admin.audit-logs.index', 'admin.colleges.index', 'admin.organizations.index', 'admin.equipment.index', 'admin.signatories.index', 'admin.settings.edit'];
     $allowed = match ($shellRole) {
         'maintenance_staff' => fn ($route) => in_array($route, $repairLinks, true),
         'facility_staff'    => fn ($route) => $route === 'admin.dashboard' || ! in_array($route, [...$repairLinks, ...$adminOnly], true),

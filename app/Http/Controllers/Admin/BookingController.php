@@ -171,7 +171,7 @@ class BookingController extends Controller
             ->map(function ($facility) use ($start, $end) {
                 $count = $facility->bookings()
                     ->whereBetween('start_time', [$start, $end])
-                    ->whereIn('status', ['reserved', 'rescheduled'])
+                    ->whereIn('status', ['reserved', 'rescheduled', 'booked'])
                     ->count();
 
                 return [

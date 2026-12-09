@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\FormSubmissionController as AdminFormSubmissionCo
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Admin\MonthlyRecordsController as AdminMonthlyRecordsController;
 use App\Http\Controllers\Admin\CollegeController as AdminCollegeController;
+use App\Http\Controllers\Admin\OrganizationController as AdminOrganizationController;
 use App\Http\Controllers\College\DashboardController as CollegeDashboardController;
 use App\Http\Controllers\College\FacilityController as CollegeFacilityController;
 use App\Http\Controllers\College\FormController as CollegeFormController;
@@ -240,6 +241,9 @@ Route::middleware(['auth', 'verified', 'role:admin'])->group(function () {
     Route::get('/admin/audit-logs', [AuditLogController::class, 'index'])->name('admin.audit-logs.index');
     Route::get('/admin/settings', [\App\Http\Controllers\Admin\SiteSettingController::class, 'edit'])->name('admin.settings.edit');
     Route::put('/admin/settings', [\App\Http\Controllers\Admin\SiteSettingController::class, 'update'])->name('admin.settings.update');
+    Route::get('/admin/equipment', [\App\Http\Controllers\Admin\EquipmentController::class, 'index'])->name('admin.equipment.index');
+    Route::post('/admin/equipment', [\App\Http\Controllers\Admin\EquipmentController::class, 'store'])->name('admin.equipment.store');
+    Route::put('/admin/equipment/{equipment}', [\App\Http\Controllers\Admin\EquipmentController::class, 'update'])->name('admin.equipment.update');
 
     // User management
     Route::get('/admin/users', [\App\Http\Controllers\Admin\UserController::class, 'index'])->name('admin.users.index');
@@ -253,6 +257,18 @@ Route::middleware(['auth', 'verified', 'role:admin'])->group(function () {
     Route::put('/admin/colleges/{college}', [AdminCollegeController::class, 'update'])->name('admin.colleges.update');
     Route::patch('/admin/colleges/{college}/disable', [AdminCollegeController::class, 'disable'])->name('admin.colleges.disable');
     Route::post('/admin/colleges/{college}/migrate-users', [AdminCollegeController::class, 'migrateUsers'])->name('admin.colleges.migrate-users');
+    Route::get('/admin/organizations', [AdminOrganizationController::class, 'index'])->name('admin.organizations.index');
+    Route::post('/admin/organizations', [AdminOrganizationController::class, 'store'])->name('admin.organizations.store');
+    Route::put('/admin/organizations/{organization}', [AdminOrganizationController::class, 'update'])->name('admin.organizations.update');
+    Route::patch('/admin/organizations/{organization}/disable', [AdminOrganizationController::class, 'disable'])->name('admin.organizations.disable');
+
+    // Signatory records are maintained by GSU administrators.
+    Route::get('/admin/signatories', [\App\Http\Controllers\Admin\SignatoryController::class, 'index'])->name('admin.signatories.index');
+    Route::get('/admin/signatories/create', [\App\Http\Controllers\Admin\SignatoryController::class, 'create'])->name('admin.signatories.create');
+    Route::post('/admin/signatories', [\App\Http\Controllers\Admin\SignatoryController::class, 'store'])->name('admin.signatories.store');
+    Route::get('/admin/signatories/{signatory}/edit', [\App\Http\Controllers\Admin\SignatoryController::class, 'edit'])->name('admin.signatories.edit');
+    Route::put('/admin/signatories/{signatory}', [\App\Http\Controllers\Admin\SignatoryController::class, 'update'])->name('admin.signatories.update');
+    Route::delete('/admin/signatories/{signatory}', [\App\Http\Controllers\Admin\SignatoryController::class, 'destroy'])->name('admin.signatories.destroy');
 });
 
 // College Staff

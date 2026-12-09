@@ -14,11 +14,13 @@ class Equipment extends Model
         'category',
         'total_quantity',
         'is_active',
+        'is_requestable',
     ];
 
     protected $casts = [
         'total_quantity' => 'integer',
         'is_active' => 'boolean',
+        'is_requestable' => 'boolean',
     ];
 }
   

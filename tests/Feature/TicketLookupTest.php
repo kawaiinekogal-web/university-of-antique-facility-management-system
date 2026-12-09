@@ -446,6 +446,7 @@ class TicketLookupTest extends TestCase
                 'facility_ids' => [$facility->id],
                 'purpose' => 'Successful college booking test',
                 'number_of_persons' => 40,
+                'noted_signatory_na' => '1',
             ])
             ->assertRedirect(route('college.dashboard'));
 

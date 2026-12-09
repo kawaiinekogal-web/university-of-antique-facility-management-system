@@ -4,12 +4,7 @@
 @include('layouts.partials.page-kit')
 @php
     $minActivityDate = now()->addDays(30)->toDateString(); // same rule as StoreFacilitiesUtilizationRequest
-    // Signatory cards (same values the old dropdown sent: "dean:ID", "program_head:ID", ...)
     $signatoryCards = collect();
-    // Team members with a position on the Users page come first (value "user:ID"; their real name is saved)
-    foreach (($teamSignatories ?? []) as $member) {
-        $signatoryCards->push(['value' => 'user:' . $member->id, 'name' => $member->name, 'role' => $member->position, 'unit' => null, 'team' => true]);
-    }
     foreach ([['deans', 'dean', 'Dean'], ['programHeads', 'program_head', 'Program Head'], ['presidents', 'president', 'President'], ['advisers', 'adviser', 'Adviser']] as [$var, $prefix, $role]) {
         foreach (($$var ?? []) as $sig) {
             $signatoryCards->push(['value' => $prefix . ':' . $sig->id, 'name' => $sig->name, 'role' => $role, 'unit' => $sig->unit]);
@@ -64,50 +59,32 @@
 
                     <div class="pp-block">
                         <p class="pp-title"><span class="pp-title-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>Who will note it?</p>
-                        <p class="pp-sub">Pick who signs as "Noted by". Your team's officers are listed first. You can skip this.</p>
+                        <p class="pp-sub">Choose a saved signatory, enter someone else, or mark this as not applicable to use your name.</p>
                         <label class="pk-check u-mb-8">
                             <input type="checkbox" name="noted_signatory_na" id="noted-signatory-na" value="1" @checked(old('noted_signatory_na'))>
                             <span>Not applicable — use {{ auth()->user()->name }} as “Noted by”</span>
                         </label>
-                        <div class="sg-grid" role="radiogroup" aria-label="Noted by">
-                            @foreach ($signatoryCards as $i => $card)
-                                @php $initials = collect(preg_split('/\s+/', trim($card['name'])))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode(''); @endphp
-                                <div class="sg-card">
-                                    <input type="radio" name="noted_signatory_id" id="sg-{{ $i }}" value="{{ $card['value'] }}" {{ $notedOld === $card['value'] ? 'checked' : '' }}>
-                                    <label for="sg-{{ $i }}">
-                                        <span class="sg-avatar" aria-hidden="true">{{ $initials ?: '?' }}</span>
-                                        <span class="u-minw-0">
-                                            <span class="sg-name">{{ $card['name'] }}</span>
-                                            <span class="sg-role">{{ $card['role'] }}{{ $card['unit'] && ! \Illuminate\Support\Str::contains($card['name'], $card['unit']) ? ' · ' . $card['unit'] : '' }}</span>
-                                        </span>
-                                        <span class="sg-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
-                                        @if (empty($card['team']))
-                                        <span class="sg-type">
-                                            <input type="text" class="sg-type-input" maxlength="255" autocomplete="name" placeholder="Type their name" aria-label="Name of the {{ $card['name'] }} (optional)">
-                                        </span>
-                                        @endif
-                                    </label>
-                                </div>
-                            @endforeach
-                            <div class="sg-card">
-                                <input type="radio" name="noted_signatory_id" id="sg-custom" value="custom" {{ $notedOld === 'custom' ? 'checked' : '' }}>
-                                <label for="sg-custom">
-                                    <span class="sg-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></span>
-                                    <span class="u-minw-0"><span class="sg-name">Someone else</span><span class="sg-role">Not listed</span></span>
-                                    <span class="sg-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
-                                    <span class="sg-type" id="custom-noted-input">
-                                        <input type="text" name="noted_signatory_custom" id="noted_signatory_custom" class="sg-type-input" maxlength="255" autocomplete="name" placeholder="Type their name" aria-label="Name of the person who will note it" value="{{ old('noted_signatory_custom') }}">
-                                    </span>
-                                </label>
-                            </div>
-                            <div class="sg-card is-muted">
-                                <input type="radio" name="noted_signatory_id" id="sg-none" value="" {{ $notedOld === '' ? 'checked' : '' }}>
-                                <label for="sg-none">
-                                    <span class="sg-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></span>
-                                    <span class="u-minw-0"><span class="sg-name">Skip for now</span><span class="sg-role">No signatory</span></span>
-                                    <span class="sg-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
-                                </label>
-                            </div>
+                        <div class="pk-field">
+                            <label for="noted_signatory_id" class="pk-label">Choose a signatory <span class="pk-req">*</span></label>
+                            <select name="noted_signatory_id" id="noted_signatory_id" class="pk-input" required>
+                                <option value="" disabled @selected($notedOld === '')>Choose a signatory or mark not applicable above</option>
+                                @foreach ($signatoryCards as $card)
+                                    @php
+                                        $optionLabel = $card['name'] . ' — ' . $card['role'];
+                                        if ($card['unit'] && ! \Illuminate\Support\Str::contains($card['name'], $card['unit'])) {
+                                            $optionLabel .= ' · ' . $card['unit'];
+                                        }
+                                    @endphp
+                                    <option value="{{ $card['value'] }}" @selected($notedOld === $card['value'])>{{ $optionLabel }}</option>
+                                @endforeach
+                                <option value="custom" @selected($notedOld === 'custom')>Someone else (enter name)</option>
+                            </select>
+                            @error('noted_signatory_id')<p class="pk-error sg-error">{{ $message }}</p>@enderror
+                        </div>
+                        <div class="pk-field" id="noted-custom-field" @if ($notedOld !== 'custom') hidden @endif>
+                            <label for="noted_signatory_custom" class="pk-label">Signatory name <span class="pk-req">*</span></label>
+                            <input type="text" name="noted_signatory_custom" id="noted_signatory_custom" class="pk-input" data-noted-for="custom" maxlength="255" autocomplete="name" placeholder="Type their name" value="{{ old('noted_signatory_custom') }}" @if ($notedOld !== 'custom') disabled @endif>
+                            @error('noted_signatory_custom')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                     </div>
                 </div>
@@ -133,31 +110,25 @@
 
 @include('partials.request-form.script', ['formId' => 'request-form'])
 <script>
-// Noted by: college team members, deans, program heads, presidents, advisers, or someone else
+// The selected managed signatory supplies their saved name; only custom requires typing.
 (function () {
-    const notedRadios = document.querySelectorAll('input[name="noted_signatory_id"]');
+    const select = document.getElementById('noted_signatory_id');
+    const customField = document.getElementById('noted-custom-field');
+    const customName = document.getElementById('noted_signatory_custom');
+    const notApplicable = document.getElementById('noted-signatory-na');
+    if (!select || !customField || !customName) return;
 
-    // Each card shows its own name box while selected (CSS); focus it when a card is picked
-    function updateNotedUI() {
-        const picked = document.querySelector('input[name="noted_signatory_id"]:checked');
-        const box = picked && picked.closest('.sg-card').querySelector('.sg-type-input');
-        if (box) box.focus({ preventScroll: true });
+    function syncNotedSelection() {
+        const isCustom = select.value === 'custom';
+        customField.hidden = !isCustom;
+        customName.disabled = !isCustom || !!notApplicable?.checked;
+        customName.required = isCustom && !notApplicable?.checked;
+        select.disabled = !!notApplicable?.checked;
     }
-    notedRadios.forEach(r => r.addEventListener('change', updateNotedUI));
 
-    // A name typed on the Dean / Program Head card is sent through the existing "Someone else" field,
-    // so the request saves that person's name; left blank, the card's title is saved as before.
-    const requestForm = document.getElementById('request-form');
-    if (requestForm) requestForm.addEventListener('submit', function () {
-        const picked = document.querySelector('input[name="noted_signatory_id"]:checked');
-        if (!picked || !picked.value.includes(':')) return;
-        const nameBox = picked.closest('.sg-card').querySelector('.sg-type-input');
-        if (!nameBox) return; // team members: their real name is saved
-        const typed = nameBox.value.trim();
-        if (!typed) return;
-        document.getElementById('sg-custom').checked = true;
-        document.getElementById('noted_signatory_custom').value = typed;
-    });
+    select.addEventListener('change', syncNotedSelection);
+    notApplicable?.addEventListener('change', syncNotedSelection);
+    syncNotedSelection();
 })();
 </script>
 @include('partials.venue-equipment-suggest')

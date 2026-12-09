@@ -5,10 +5,10 @@ namespace App\Http\Controllers\College;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Traits\SubmitsFacilitiesForm;
 use App\Http\Requests\StoreFacilitiesUtilizationRequest;
+use App\Models\Equipment;
 use App\Models\Facility;
 use App\Models\FormSubmission;
 use App\Models\Signatory;
-use App\Models\User;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -59,14 +59,19 @@ class FormController extends Controller
             ->where('is_active', true)
             ->orderBy('name')
             ->get();
+        $requestableEquipment = Equipment::where('is_active', true)
+            ->where('is_requestable', true)
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
         return view('college.requests.facilities_create', compact(
             'coreFacilities',
             'collegeFacilities',
+            'requestableEquipment',
             'user',
             'deans',
             'programHeads'
-        ) + ['teamSignatories' => $this->teamSignatories()]);
+        ));
 
     }
 
@@ -81,23 +86,23 @@ class FormController extends Controller
         $user = Auth::user();
 
         $notedName = $request->boolean('noted_signatory_na') ? $user->name : null;
-        if (! $request->boolean('noted_signatory_na') && $request->filled('noted_signatory_id') && $request->input('noted_signatory_id') !== 'custom') {
-            [$type, $id] = explode(':', $request->input('noted_signatory_id')) + [null, null];
-            if ($id && $type === 'user') {
-                // A member of the college's team (Users page) who holds a position
-                $notedName = $this->teamSignatories()->firstWhere('id', (int) $id)?->name;
-            } elseif ($id) {
-                // Only an active signatory of this user's own college, of the type the card showed
-                $signatory = in_array($type, ['dean', 'program_head', 'president', 'adviser'], true)
+        if (! $request->boolean('noted_signatory_na')) {
+            $selectedSignatory = (string) $request->input('noted_signatory_id', '');
+            if ($selectedSignatory === 'custom') {
+                $notedName = trim((string) $request->input('noted_signatory_custom', ''));
+                if ($notedName === '') {
+                    return back()->withInput()->withErrors(['noted_signatory_custom' => 'Enter the signatory name, or mark this as not applicable.']);
+                }
+            } else {
+                [$type, $id] = explode(':', $selectedSignatory, 2) + [null, null];
+                $signatory = $id && in_array($type, ['dean', 'program_head', 'president', 'adviser'], true)
                     ? Signatory::where('type', $type)->forCollege($user->college_id, $user->college_name)->where('is_active', true)->find($id)
                     : null;
                 if (! $signatory) {
-                    return back()->withInput()->withErrors(['noted_signatory_id' => "Choose who will note your request from your college's list, or pick \"Someone else\" and type their name."]);
+                    return back()->withInput()->withErrors(['noted_signatory_id' => "Choose an active signatory from your college's list, choose someone else, or mark this as not applicable."]);
                 }
                 $notedName = $signatory->name;
             }
-        } elseif (! $request->boolean('noted_signatory_na') && $request->filled('noted_signatory_custom')) {
-            $notedName = $request->input('noted_signatory_custom');
         }
 
         $notedDatetime = $notedName ? now()->format('Y-m-d H:i:s') : null;
@@ -118,35 +123,6 @@ class FormController extends Controller
         }
 
         return $response;
-    }
-
-    /**
-     * "Noted by" choices from the college's own team (Users page): accounts with a position, Dean first.
-     */
-    protected function teamSignatories()
-    {
-        $user = Auth::user();
-        $rank = ['dean' => 0, 'program head' => 1];
-
-        return User::where('role', 'college_staff')
-            ->where(function ($query) use ($user) {
-                if ($user->college_id) {
-                    $query->where('college_id', $user->college_id);
-                    if ($user->college_name) {
-                        $query->orWhere(fn ($nameQuery) => $nameQuery
-                            ->whereNull('college_id')
-                            ->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim($user->college_name))]));
-                    }
-                } else {
-                    $query->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim((string) $user->college_name))]);
-                }
-            })
-            ->whereNotNull('position')
-            ->where('position', '!=', '')
-            ->orderBy('name')
-            ->get(['id', 'name', 'position'])
-            ->sortBy(fn ($u) => $rank[strtolower(trim($u->position))] ?? 9)
-            ->values();
     }
 
     protected function requesterType(): string

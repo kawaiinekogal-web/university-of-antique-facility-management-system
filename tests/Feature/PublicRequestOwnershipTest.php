@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Mail\GuestRequestTrackingNumber;
+use App\Models\AuditLog;
 use App\Models\Facility;
 use App\Models\FormSubmission;
+use App\Models\Notification;
+use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
@@ -17,6 +20,7 @@ class PublicRequestOwnershipTest extends TestCase
     public function test_guest_gets_their_own_request_when_another_guest_submits_concurrently(): void
     {
         Mail::fake();
+        $facilityStaff = User::factory()->create(['role' => 'facility_staff']);
         $facility = Facility::create([
             'name' => 'Ownership Test Hall', 'location' => 'Test Campus', 'owner_type' => 'gsu',
             'is_active' => true, 'availability_status' => 'available',
@@ -63,5 +67,14 @@ class PublicRequestOwnershipTest extends TestCase
         $this->assertNotSame($concurrent->id, $mine->id);
         $this->assertSame(['client_name' => 'Other Guest', 'email' => 'other@example.test'], $concurrent->fresh()->payload);
         $this->assertSame([$mine->id], session('public_ticket_ids'));
+        $notification = Notification::where('user_id', $facilityStaff->id)
+            ->where('type', 'form_pending_admin')
+            ->latest('id')
+            ->firstOrFail();
+        $this->assertSame('Guest Maria Jo submitted a new utilization request.', $notification->message);
+        $notificationAudit = AuditLog::where('subject_type', Notification::class)
+            ->where('subject_id', $notification->id)
+            ->firstOrFail();
+        $this->assertSame('[REDACTED]', $notificationAudit->new_values['message']);
     }
 }

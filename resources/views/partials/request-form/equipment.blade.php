@@ -1,6 +1,7 @@
 {{-- Request form step: equipment tiles (+/-1, +/-10), quick-start sets, "Other equipment" rows.
      Pre-filled from the venues' GSU packages by partials.venue-equipment-suggest. Needs $step. --}}
 @php
+$requestableEquipment = $requestableEquipment ?? collect();
 $equipmentFields = [
     'qty_monobloc' => 'Monobloc Chair',
     'qty_table'    => 'Long Table',
@@ -25,40 +26,72 @@ $equipmentIcons = [
     <span class="pk-step-num">{{ $step }}</span>
     <div>
         <h2>Facilities / Equipment to be used</h2>
-        <p class="pk-step-intro">Suggested from the GSU package of the venues you pick. Tap + or − to adjust.</p>
-        <div class="eq-bar">
-            <div class="eq-total" aria-live="polite"><strong id="eq-total">0</strong><span id="eq-total-text">items selected</span></div>
-            <div class="eq-quick">
-                <span class="eq-quick-label">Quick start</span>
-                <button type="button" data-preset='{"qty_monobloc":20,"qty_table":2,"qty_fan":2}'>Small meeting</button>
-                <button type="button" data-preset='{"qty_monobloc":100,"qty_table":4,"qty_rostrum":1,"qty_flag":1,"qty_sound":1}'>Seminar</button>
-                <button type="button" data-preset='{"qty_monobloc":300,"qty_table":10,"qty_fan":4,"qty_rostrum":1,"qty_flag":1,"qty_sound":1,"qty_led":1}'>Big program</button>
-                <button type="button" data-preset='{}'>Clear</button>
-            </div>
-        </div>
-        <div class="eq-grid">
+        <p class="pk-step-intro">Use the arrows beside the venue name to set quantities for each selected venue. Suggestions start from that venue's GSU package.</p>
+        <div id="single-venue-equipment-widget" class="eq-venue-widget" data-venue-equipment-widget></div>
+        <template id="venue-equipment-panel-template">
+            <section class="eq-venue-panel" data-venue-equipment-panel>
+                <div class="eq-quick">
+                    <span class="eq-quick-label">Quick start for this venue</span>
+                    <button type="button" data-preset='{"qty_monobloc":20,"qty_table":2,"qty_fan":2}'>Small meeting</button>
+                    <button type="button" data-preset='{"qty_monobloc":100,"qty_table":4,"qty_rostrum":1,"qty_flag":1,"qty_sound":1}'>Seminar</button>
+                    <button type="button" data-preset='{"qty_monobloc":300,"qty_table":10,"qty_fan":4,"qty_rostrum":1,"qty_flag":1,"qty_sound":1,"qty_led":1}'>Big program</button>
+                    <button type="button" data-preset='{}'>Clear</button>
+                </div>
+                <div class="eq-grid">
             @foreach($equipmentFields as $name => $label)
                 <div class="eq-tile" data-field="{{ $name }}">
                     {{-- Same layout as a venue card: name left, count right, controls along the bottom --}}
                     <div class="eq-head">
                         <div class="eq-title">
                             <span class="eq-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{!! $equipmentIcons[$name] !!}</svg></span>
-                            <label for="{{ $name }}" class="eq-name">{{ $label }}</label>
+                            <label class="eq-name">{{ $label }}</label>
                         </div>
                         <div class="eq-qty">
-                            <input type="number" class="eq-count" name="{{ $name }}" id="{{ $name }}" min="0" inputmode="numeric" value="{{ old($name, 0) }}" data-label="{{ $label }}">
-                            <span class="eq-unit" aria-hidden="true">qty</span>
+                            <input type="number" class="eq-count" data-equipment-field="{{ $name }}" min="0" inputmode="numeric" value="0" data-label="{{ $label }}">
+                            <span class="eq-unit" data-equipment-unit>qty</span>
                         </div>
                     </div>
                     <div class="eq-ctrl">
-                        <button type="button" class="eq-step" onclick="adjustQty('{{ $name }}', -10)" aria-label="{{ $label }} minus 10">&minus;10</button>
-                        <button type="button" class="eq-round" onclick="adjustQty('{{ $name }}', -1)" aria-label="{{ $label }} minus 1">&minus;</button>
-                        <button type="button" class="eq-round" onclick="adjustQty('{{ $name }}', 1)" aria-label="{{ $label }} plus 1">+</button>
-                        <button type="button" class="eq-step" onclick="adjustQty('{{ $name }}', 10)" aria-label="{{ $label }} plus 10">+10</button>
+                        <button type="button" class="eq-step" data-qty-delta="-10" aria-label="{{ $label }} minus 10">&minus;10</button>
+                        <button type="button" class="eq-round" data-qty-delta="-1" aria-label="{{ $label }} minus 1">&minus;</button>
+                        <button type="button" class="eq-round" data-qty-delta="1" aria-label="{{ $label }} plus 1">+</button>
+                        <button type="button" class="eq-step" data-qty-delta="10" aria-label="{{ $label }} plus 10">+10</button>
                     </div>
                 </div>
             @endforeach
-        </div>
-        @include('partials.equipment-others')
+                </div>
+                <div class="eqo eq-catalog">
+                    <div class="eqo-head">
+                        <div>
+                            <h4 class="eqo-title">Additional requestable equipment</h4>
+                            <p class="eqo-sub">Set quantities for this venue. Items listed here are managed by the GSU administrator.</p>
+                        </div>
+                    </div>
+                    @if ($requestableEquipment->isNotEmpty())
+                        <div class="eq-catalog-list">
+                            @foreach ($requestableEquipment as $equipment)
+                                <label class="eq-catalog-row">
+                                    <span>{{ $equipment->name }}</span>
+                                    <input type="number" class="eqo-qty" data-catalog-quantity data-catalog-id="{{ $equipment->id }}" min="0" max="10000" step="1" value="0" inputmode="numeric" aria-label="Quantity of {{ $equipment->name }}">
+                                </label>
+                            @endforeach
+                        </div>
+                    @else
+                        <p class="eqo-empty">No additional catalog items are currently available.</p>
+                    @endif
+                </div>
+                <div class="eqo">
+                    <div class="eqo-head">
+                        <div>
+                            <h4 class="eqo-title">Other equipment for this venue</h4>
+                            <p class="eqo-sub">Add optional items and quantities for this venue only.</p>
+                        </div>
+                        <button type="button" class="pk-btn-outline eqo-add" data-venue-add-other>Add item</button>
+                    </div>
+                    <div class="eqo-list" data-venue-other-list></div>
+                    <p class="eqo-empty" data-venue-other-empty>No other equipment added.</p>
+                </div>
+            </section>
+        </template>
     </div>
 </div>

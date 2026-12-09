@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\College;
 use App\Models\Facility;
+use App\Models\Signatory;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -47,20 +48,30 @@ class CollegeController extends Controller
         $oldName = $college->name;
         $college->update($this->validated($request, $college));
 
-        User::where('role', 'college_staff')
-            ->where(function ($query) use ($college, $oldName) {
-                $query->where('college_id', $college->id)
-                    ->orWhere(function ($legacy) use ($oldName) {
-                        $legacy->whereNull('college_id')
-                            ->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim($oldName))]);
-                    });
-            })
-            ->update(['college_id' => $college->id, 'college_name' => $college->name]);
+        if ($oldName !== $college->name) {
+            User::where('role', 'college_staff')
+                ->where(function ($query) use ($college, $oldName) {
+                    $query->where('college_id', $college->id)
+                        ->orWhere(function ($legacy) use ($oldName) {
+                            $legacy->whereNull('college_id')
+                                ->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim($oldName))]);
+                        });
+                })
+                ->get()
+                ->each(fn (User $user) => $user->update(['college_id' => $college->id, 'college_name' => $college->name]));
 
-        Facility::where(function ($query) use ($college, $oldName) {
-            $query->where('college_id', $college->id)
-                ->orWhere('owner_college', $oldName);
-        })->update(['college_id' => $college->id, 'owner_college' => $college->name]);
+            Facility::where(function ($query) use ($college, $oldName) {
+                $query->where('college_id', $college->id)
+                    ->orWhere('owner_college', $oldName);
+            })->get()->each(fn (Facility $facility) => $facility->update([
+                'college_id' => $college->id,
+                'owner_college' => $college->name,
+            ]));
+
+            Signatory::where('college_id', $college->id)
+                ->get()
+                ->each(fn (Signatory $signatory) => $signatory->update(['unit' => $college->name]));
+        }
 
         return redirect()->route('admin.colleges.index')
             ->with('status', 'College updated. Linked users and facilities now use ' . $college->name . '.');
@@ -86,7 +97,7 @@ class CollegeController extends Controller
         ]);
         $target = College::where('is_active', true)->findOrFail($validated['target_college_id']);
 
-        $moved = User::where('role', 'college_staff')
+        $users = User::where('role', 'college_staff')
             ->where(function ($query) use ($college) {
                 $query->where('college_id', $college->id)
                     ->orWhere(function ($legacy) use ($college) {
@@ -94,7 +105,12 @@ class CollegeController extends Controller
                             ->whereRaw('LOWER(TRIM(college_name)) = ?', [mb_strtolower(trim($college->name))]);
                     });
             })
-            ->update(['college_id' => $target->id, 'college_name' => $target->name]);
+            ->get();
+        $users->each(fn (User $user) => $user->update([
+            'college_id' => $target->id,
+            'college_name' => $target->name,
+        ]));
+        $moved = $users->count();
 
         return redirect()->route('admin.colleges.index')
             ->with('status', $moved . ' user account(s) moved to ' . $target->name . '.');

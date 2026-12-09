@@ -1,6 +1,7 @@
 document.querySelectorAll('form[data-form-wizard]').forEach((form) => {
     const steps = [...form.querySelectorAll('.pk-step')].filter((step) => !step.parentElement.closest('.pk-step'));
     if (steps.length < 2) return;
+    const originalOrder = new Map(steps.map((step, index) => [step, index]));
 
     const progress = document.createElement('nav');
     progress.className = 'form-wizard-progress';
@@ -41,8 +42,10 @@ document.querySelectorAll('form[data-form-wizard]').forEach((form) => {
     }
 
     // Steps marked data-wizard-skip (e.g. single-day sections in multi-day mode) drop out of the flow
-    const live = () => steps.filter((step) => !step.hasAttribute('data-wizard-skip'));
-    let active = steps[0];
+    const ordered = () => [...steps].sort((a, b) => Number(a.dataset.wizardOrder ?? originalOrder.get(a))
+        - Number(b.dataset.wizardOrder ?? originalOrder.get(b)));
+    const live = () => ordered().filter((step) => !step.hasAttribute('data-wizard-skip'));
+    let active = live()[0];
     const indexFromErrorKey = (key) => {
         const [base] = key.split('.');
         const field = form.querySelector(`[name="${CSS.escape(key)}"]`)
@@ -55,8 +58,11 @@ document.querySelectorAll('form[data-form-wizard]').forEach((form) => {
     const setStep = (target, focusHeading = false) => {
         const list = live();
         // A skipped step hands over to the next step still in play
-        active = list.includes(target) ? target : (list.find((step) => steps.indexOf(step) > steps.indexOf(target)) || list[list.length - 1]);
+        const orderedSteps = ordered();
+        const targetIndex = orderedSteps.indexOf(target);
+        active = list.includes(target) ? target : (list.find((step) => orderedSteps.indexOf(step) > targetIndex) || list[list.length - 1]);
         const activeIndex = list.indexOf(active);
+        list.forEach((step) => progressList.append(progressButtons[steps.indexOf(step)].parentElement));
         steps.forEach((step, stepIndex) => {
             step.hidden = step !== active;
             const button = progressButtons[stepIndex];
@@ -203,5 +209,9 @@ document.querySelectorAll('form[data-form-wizard]').forEach((form) => {
     }, true);
 
     form.addEventListener('form-wizard:refresh', () => setStep(active));
+    form.addEventListener('form-wizard:activate', (event) => {
+        const target = event.detail?.step;
+        if (target instanceof HTMLElement && steps.includes(target)) setStep(target, true);
+    });
     setStep(active);
 });

@@ -117,7 +117,10 @@ class CollegeUserManagementTest extends TestCase
             ->assertOk()
             ->assertDontSee('No active College Admin is assigned to this college.')
             ->assertSee('Add user');
-        $this->actingAs($collegeAdmin)->get(route('college.users.create'))->assertOk();
+        $this->actingAs($collegeAdmin)->get(route('college.users.create'))
+            ->assertOk()
+            ->assertDontSee('name="password"', false)
+            ->assertDontSee('name="password_confirmation"', false);
 
         $staff = User::factory()->create([
             'role' => 'college_staff',
@@ -125,6 +128,10 @@ class CollegeUserManagementTest extends TestCase
             'college_name' => $college->name,
             'position' => 'Secretary',
         ]);
+        $this->actingAs($collegeAdmin)->get(route('college.users.edit', $staff))
+            ->assertOk()
+            ->assertSee('name="password"', false)
+            ->assertSee('name="password_confirmation"', false);
         $this->actingAs($collegeAdmin)->patch(route('college.users.deactivate', $staff))
             ->assertSessionHas('status');
         $this->assertFalse($staff->fresh()->is_active);

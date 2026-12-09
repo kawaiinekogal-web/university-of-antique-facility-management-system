@@ -14,6 +14,7 @@ class AuditLogService
         'contact_number',
         'email',
         'issue_description',
+        'message',
         'password',
         'payment_attachment',
         'remember_token',
