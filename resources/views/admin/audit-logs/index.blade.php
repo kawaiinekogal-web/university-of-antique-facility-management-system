@@ -1,6 +1,22 @@
 @extends('layouts.admin')
 
 @section('admin-content')
+@php
+    $normalizeAuditValue = function ($value) use (&$normalizeAuditValue) {
+        if (is_string($value) && in_array(substr(ltrim($value), 0, 1), ['{', '['], true)) {
+            $decoded = json_decode($value, true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                $value = $decoded;
+            }
+        }
+
+        return is_array($value) ? array_map($normalizeAuditValue, $value) : $value;
+    };
+    $formatAuditValues = fn ($values) => json_encode(
+        $normalizeAuditValue($values ?? []),
+        JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR
+    ) ?: 'null';
+@endphp
 <div class="container mx-auto max-w-7xl space-y-6 px-4 py-8">
     <header class="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -20,7 +36,7 @@
             <select name="action" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
                 <option value="">All actions</option>
                 @foreach ($actions as $action)
-                    <option value="{{ $action }}" @selected(($filters['action'] ?? '') === $action)>{{ ucfirst($action) }}</option>
+                    <option value="{{ $action }}" @selected(($filters['action'] ?? '') === $action)>{{ ucwords(str_replace('_', ' ', $action)) }}</option>
                 @endforeach
             </select>
         </label>
@@ -55,24 +71,24 @@
                 <tbody class="divide-y divide-slate-100">
                     @forelse ($logs as $log)
                         <tr class="align-top">
-                            <td class="whitespace-nowrap px-4 py-3 text-slate-600">{{ $log->created_at->format('Y-m-d H:i:s') }}</td>
+                            <td class="whitespace-nowrap px-4 py-3 text-slate-600">{{ $log->created_at->format('M j, Y · g:i:s A') }}</td>
                             <td class="px-4 py-3">
                                 <span class="font-medium text-slate-900">{{ $log->actor?->name ?? 'System / public' }}</span>
                                 @if ($log->actor?->email)<span class="block text-xs text-slate-500">{{ $log->actor->email }}</span>@endif
                             </td>
-                            <td class="px-4 py-3 font-semibold text-slate-700">{{ ucfirst($log->action) }}</td>
+                            <td class="px-4 py-3 font-semibold text-slate-700">{{ ucwords(str_replace('_', ' ', $log->action)) }}</td>
                             <td class="px-4 py-3 text-slate-700">{{ class_basename($log->subject_type) }} #{{ $log->subject_id }}</td>
                             <td class="max-w-xl px-4 py-3">
                                 <details>
                                     <summary class="cursor-pointer font-medium text-blue-700">View field changes</summary>
-                                    <div class="mt-2 grid gap-3 md:grid-cols-2">
-                                        <div>
+                                    <div class="mt-2 grid max-w-full grid-cols-1 gap-3 lg:grid-cols-2">
+                                        <div class="min-w-0">
                                             <p class="mb-1 text-xs font-semibold uppercase text-slate-500">Before</p>
-                                            <pre class="overflow-x-auto rounded bg-slate-50 p-2 text-xs">{{ json_encode($log->old_values ?? [], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) }}</pre>
+                                            <pre class="min-w-0 max-h-64 max-w-full overflow-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-2 text-xs">{{ $formatAuditValues($log->old_values) }}</pre>
                                         </div>
-                                        <div>
+                                        <div class="min-w-0">
                                             <p class="mb-1 text-xs font-semibold uppercase text-slate-500">After</p>
-                                            <pre class="overflow-x-auto rounded bg-slate-50 p-2 text-xs">{{ json_encode($log->new_values ?? [], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) }}</pre>
+                                            <pre class="min-w-0 max-h-64 max-w-full overflow-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-2 text-xs">{{ $formatAuditValues($log->new_values) }}</pre>
                                         </div>
                                     </div>
                                 </details>

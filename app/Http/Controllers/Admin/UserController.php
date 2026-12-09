@@ -8,6 +8,7 @@ use App\Models\Booking;
 use App\Models\College;
 use App\Models\FormSubmission;
 use App\Models\MaintenanceTicket;
+use App\Models\Organization;
 use App\Models\User;
 use App\Rules\PersonName;
 use App\Services\AccountDeactivationService;
@@ -65,6 +66,8 @@ class UserController extends Controller
         return view('admin.users.create', [
             'editUser' => null,
             'colleges' => College::where('is_active', true)->orderBy('name')->get(),
+            'organizations' => Organization::where('is_active', true)->orderBy('name')->get(),
+            'legacyOrganization' => false,
         ]);
     }
 
@@ -97,7 +100,9 @@ class UserController extends Controller
         }
 
         if ($validated['role'] === 'org_staff') {
-            $data['organization_name'] = $validated['organization_name'];
+            $data['organization_name'] = Organization::where('is_active', true)
+                ->findOrFail($validated['organization_id'])
+                ->name;
         }
 
         if ($validated['role'] === 'guest') {
@@ -126,8 +131,11 @@ class UserController extends Controller
             ->when($user->college_id, fn ($query) => $query->orWhere('id', $user->college_id))
             ->orderBy('name')
             ->get();
+        $organizations = Organization::where('is_active', true)->orderBy('name')->get();
+        $legacyOrganization = $user->role === 'org_staff'
+            && ! $organizations->contains(fn (Organization $organization) => mb_strtolower(trim($organization->name)) === mb_strtolower(trim((string) $user->organization_name)));
 
-        return view('admin.users.create', compact('user', 'colleges') + ['editUser' => $user]);
+        return view('admin.users.create', compact('user', 'colleges', 'organizations', 'legacyOrganization') + ['editUser' => $user]);
     }
 
     public function update(Request $request, User $user)
@@ -154,14 +162,32 @@ class UserController extends Controller
                 'string',
                 'max:255',
             ],
-            'organization_name' => 'nullable|required_if:role,org_staff|string|max:255',
+            'organization_id'   => [
+                Rule::requiredIf($request->input('role') === 'org_staff'),
+                'nullable',
+                function (string $attribute, mixed $value, \Closure $fail) use ($user): void {
+                    if ($value === 'legacy'
+                        && $user->role === 'org_staff'
+                        && trim((string) $user->organization_name) !== '') {
+                        return;
+                    }
+
+                    $organizationId = filter_var($value, FILTER_VALIDATE_INT);
+                    if ($organizationId === false
+                        || ! Organization::where('is_active', true)->whereKey($organizationId)->exists()) {
+                        $fail('Choose an active organization.');
+                    }
+                },
+            ],
+            'organization_name' => 'nullable|required_if:role,guest|string|max:255',
             'position'          => 'nullable|string|max:120',
             'admin_access'      => 'nullable|in:full,facility_staff,maintenance_staff',
         ], [
             'contact_number.regex' => 'Enter an 11-digit contact number in the format 09xx-xxx-xxxx.',
             'role.in'              => $isSelf ? 'You can\'t change the role of your own account.' : 'Choose a valid role.',
             'college_name.required_if'      => 'Enter the college name. College staff requests are filed under it.',
-            'organization_name.required_if' => 'Enter the organization name. Organization requests are filed under it.',
+            'organization_id.required' => 'Choose an existing organization for this account.',
+            'organization_name.required_if' => 'Enter the external organization name.',
         ]);
 
         // Your own account stays a full admin (you'd be locked out of this page)
@@ -180,10 +206,15 @@ class UserController extends Controller
         $emailChanged = $user->email !== $validated['email'];
         $passwordChanged = ! empty($validated['password']);
         $college = $validated['role'] === 'college_staff' ? $this->resolveCollege($validated) : null;
+        $organizationName = $validated['role'] === 'org_staff'
+            ? ($validated['organization_id'] === 'legacy'
+                ? $user->organization_name
+                : Organization::where('is_active', true)->findOrFail($validated['organization_id'])->name)
+            : ($validated['role'] === 'guest' ? ($validated['organization_name'] ?? null) : null);
         $needsVerification = $validated['role'] !== 'guest'
             && ($emailChanged || $user->role === 'guest');
 
-        DB::transaction(function () use ($user, $validated, $college, $emailChanged, $passwordChanged, $needsVerification) {
+        DB::transaction(function () use ($user, $validated, $college, $organizationName, $emailChanged, $passwordChanged, $needsVerification) {
             if ($college && $this->isCollegeAdminPosition($validated['position'] ?? null)) {
                 $lockedCollege = College::whereKey($college->id)->lockForUpdate()->firstOrFail();
                 $this->assertCollegeAdminAvailable($lockedCollege, $user->id);
@@ -205,7 +236,7 @@ class UserController extends Controller
             $user->role              = $validated['role'];
             $user->college_id        = $college?->id;
             $user->college_name      = $college?->name;
-            $user->organization_name = in_array($validated['role'], ['org_staff', 'guest'], true) ? ($validated['organization_name'] ?? null) : null;
+            $user->organization_name = $organizationName;
             if ($emailChanged || $needsVerification) {
                 $user->requires_email_verification = $user->role !== 'guest';
                 $user->email_verified_at = null;

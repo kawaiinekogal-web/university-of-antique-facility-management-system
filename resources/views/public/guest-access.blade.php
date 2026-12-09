@@ -1,8 +1,6 @@
 @extends('layouts.app')
 
 @section('title', 'Guest Access – UA Facility Management System')
-{{-- Guest pages carry their own Back / Venue rates links, so the site's top bar is hidden --}}
-@section('no-public-header', true)
 
 @section('main-content-class', 'w-full')
 
@@ -14,20 +12,19 @@
     $price = function ($rate) {
         $rest = trim(preg_replace('/^PhP\s*/', '', $rate));
         $parts = explode('/', $rest, 2);
-        return ['amount' => '₱' . $parts[0], 'unit' => isset($parts[1]) ? '/ ' . $parts[1] : 'per day'];
+        return ['amount' => '₱' . $parts[0], 'unit' => isset($parts[1]) ? '/ ' . $parts[1] : 'per use'];
     };
 @endphp
 
 <div class="ua-landing gx">
     {{-- Hero: an invitation, with venue "polaroids" fanned on the right --}}
-    {{-- No top bar on this page: just a way back --}}
-    <a href="{{ route('home') }}" class="gx-back" id="gx-back">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
-        Back
-    </a>
 
     <section class="gx-hero">
         <div class="gx-hero-copy">
+            <a href="{{ route('home') }}" class="gx-btn gx-btn--ghost gx-back-home">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+                Back to home
+            </a>
             <p class="gx-pill">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>
                 Guest access · No account needed
@@ -45,15 +42,15 @@
 
         <div class="gx-stack" aria-hidden="true">
             <figure class="gx-photo gx-photo--1">
-                <img src="{{ asset('img/facilities/paghiusa-hall.jpg') }}" alt="">
+                <img src="{{ asset('img/facilities/paghiusa-hall.webp') }}" alt="" fetchpriority="high" decoding="async">
                 <figcaption><strong>PaghiUsA Hall</strong><span>Up to 600 guests</span></figcaption>
             </figure>
             <figure class="gx-photo gx-photo--2">
-                <img src="{{ asset('img/facilities/track_oval.jpg') }}" alt="">
+                <img src="{{ asset('img/facilities/track_oval.webp') }}" alt="" decoding="async">
                 <figcaption><strong>Track Oval</strong><span>Sports & outdoor events</span></figcaption>
             </figure>
             <figure class="gx-photo gx-photo--3">
-                <img src="{{ asset('img/facilities/new-avr.jpg') }}" alt="">
+                <img src="{{ asset('img/facilities/new-avr.webp') }}" alt="" decoding="async">
                 <figcaption><strong>New AVR</strong><span>Seminars · 80–100 seats</span></figcaption>
             </figure>
             <span class="gx-stamp">Open to<br>outside<br>guests</span>
@@ -90,7 +87,7 @@
     <section class="gx-section gx-section--tint">
         <header class="gx-head">
             <p class="ua-eyebrow">How it works</p>
-            <h2>Four steps from idea to reserved venue</h2>
+            <h2>From idea to reserved venue</h2>
         </header>
         <ol class="gx-steps">
             <li>
@@ -131,7 +128,7 @@
                 <li class="gx-rate">
                     <div class="gx-rate-media">
                         @if ($venue['img'])
-                            <img src="{{ asset('img/facilities/' . $venue['img']) }}" alt="" loading="lazy">
+                            <img src="{{ asset('img/facilities/' . $venue['img']) }}" alt="" loading="lazy" decoding="async">
                         @else
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg>
                         @endif
@@ -158,7 +155,7 @@
             <li><strong>Organization or group name</strong><span>Who you represent, or your own name for a private event.</span></li>
             <li><strong>Your immediate head</strong><span>The person who notes the request (e.g. your organization's head).</span></li>
             <li><strong>Event date &amp; time</strong><span>At least 30 days from today; same time each day for multi-day events.</span></li>
-            <li><strong>Your payment details</strong><span>Pay through the cashier and inquire with GSU so an admin can confirm your payment manually.</span></li>
+            <li><strong>Nothing to pay yet</strong><span>Payment comes after GSU approves: pay at the cashier, then upload the receipt from your ticket.</span></li>
             <li><strong>An email address</strong><span>GSU uses it to contact you about your request.</span></li>
         </ul>
     </section>
@@ -179,15 +176,4 @@
     </section>
 </div>
 
-<script>
-    // Back returns to the previous page on this site; visitors who arrived from elsewhere go home
-    document.getElementById('gx-back').addEventListener('click', function (e) {
-        try {
-            if (document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1) {
-                e.preventDefault();
-                history.back();
-            }
-        } catch (err) {}
-    });
-</script>
 @endsection

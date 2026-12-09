@@ -3,6 +3,8 @@
 @section('college-content')
 @include('layouts.partials.page-kit')
 @php
+    // Payload dates/times are stored as strings; show them like the rest of the app, raw if unparseable
+    $showDate = fn ($v, $f = 'M j, Y') => blank($v) ? '-' : rescue(fn () => \Carbon\Carbon::parse($v)->format($f), $v, false);
     $statusTabs = ['' => 'All', 'pending' => 'Pending', 'approved' => 'Approved', 'disapproved' => 'Disapproved', 'cancelled' => 'Cancelled'];
     $currentStatus = (string) request('status', '');
     $hasFilters = request()->filled('search') || request()->filled('activity_date') || $currentStatus !== '';
@@ -12,7 +14,7 @@
     $toneOf = fn ($s) => match ($s) {
         'pending', 'pending_payment' => 'is-warn',
         'approved' => 'is-good',
-        'reserved' => 'is-info',
+        'reserved' => 'is-final',
         'disapproved' => 'is-bad',
         default => 'is-neutral',
     };
@@ -52,7 +54,7 @@
     </nav>
 
     {{-- Filter Form --}}
-    <form method="GET" action="{{ route('college.requests.index') }}" class="creq-filter">
+    <form method="GET" action="{{ route('college.requests.index') }}" class="creq-filter" data-mobile-filters>
         @if ($currentStatus !== '')
             <input type="hidden" name="status" value="{{ $currentStatus }}">
         @endif
@@ -60,7 +62,7 @@
             <label for="search" class="pk-label">Control Number</label>
             <div class="creq-search">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-                <input type="text" id="search" name="search" class="pk-input" placeholder="BKG-..." value="{{ request('search') }}">
+                <input type="text" id="search" name="search" class="pk-input" placeholder="BKG-… from your approved form" value="{{ request('search') }}">
             </div>
         </div>
         <div class="pk-field">
@@ -93,12 +95,12 @@
                     <div class="u-minw-0">
                         <p class="creq-id">
                             <span class="creq-num">{{ $submission->ticket_code }}</span>
-                            <span class="creq-filed">Filed {{ $submission->created_at->format('M d, Y') }}</span>
+                            <span class="creq-filed">Filed {{ $submission->created_at->format('M j, Y') }}</span>
                         </p>
                         <p class="creq-purpose">{{ Str::limit($submission->payload['purpose'] ?? '-', 80) }}</p>
                         <p class="creq-meta">
-                            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>{{ $submission->payload['date_activity'] ?? '-' }}@if (!empty($submission->payload['date_end'])) → {{ $submission->payload['date_end'] }}@endif</span>
-                            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{{ !empty($submission->payload['daily_schedules']) ? 'Varies by day' : (($submission->payload['time_range']['start'] ?? '-') . ' - ' . ($submission->payload['time_range']['end'] ?? '-')) }}</span>
+                            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>{{ $showDate($submission->payload['date_activity'] ?? null) }}@if (!empty($submission->payload['date_end'])) → {{ $showDate($submission->payload['date_end']) }}@endif</span>
+                            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{{ !empty($submission->payload['daily_schedules']) ? 'Varies by day' : ($showDate($submission->payload['time_range']['start'] ?? null, 'g:i A') . ' – ' . $showDate($submission->payload['time_range']['end'] ?? null, 'g:i A')) }}</span>
                         </p>
                     </div>
 

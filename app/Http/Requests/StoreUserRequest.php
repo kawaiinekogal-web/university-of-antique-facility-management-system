@@ -35,7 +35,13 @@ class StoreUserRequest extends FormRequest
                 'string',
                 'max:255',
             ],
-            'organization_name' => 'nullable|required_if:role,org_staff|string|max:255',
+            'organization_id'   => [
+                Rule::requiredIf($this->input('role') === 'org_staff'),
+                'nullable',
+                'integer',
+                Rule::exists('organizations', 'id')->where('is_active', true),
+            ],
+            'organization_name' => 'nullable|required_if:role,guest|string|max:255',
             'position'          => 'nullable|string|max:120',
         ];
     }
@@ -45,7 +51,9 @@ class StoreUserRequest extends FormRequest
         return [
             'contact_number.regex' => 'Enter an 11-digit contact number in the format 09xx-xxx-xxxx.',
             'college_name.required_if'      => 'Enter the college name. College staff requests are filed under it.',
-            'organization_name.required_if' => 'Enter the organization name. Organization requests are filed under it.',
+            'organization_id.required' => 'Choose an existing organization for this account.',
+            'organization_id.exists' => 'Choose an active organization.',
+            'organization_name.required_if' => 'Enter the external organization name.',
         ];
     }
 }

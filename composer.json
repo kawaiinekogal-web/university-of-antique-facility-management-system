@@ -7,6 +7,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.2",
+        "ext-gd": "*",
         "defuse/php-encryption": "^2.4",
         "dompdf/dompdf": ">=3.1.0 <4.0",
         "hashids/hashids": "^5.0",
@@ -44,6 +45,7 @@
             "composer install",
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
             "@php artisan key:generate",
+            "@php artisan storage:link --force",
             "@php artisan migrate --force",
             "npm install",
             "npm run build"
@@ -72,6 +74,7 @@
         ],
         "post-create-project-cmd": [
             "@php artisan key:generate --ansi",
+            "@php artisan storage:link --force",
             "@php artisan migrate --graceful --ansi"
         ],
         "pre-package-uninstall": [

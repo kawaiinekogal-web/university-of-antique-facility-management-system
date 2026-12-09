@@ -431,6 +431,40 @@ class FormSubmission extends Model
         return $listed->values()->concat($others->values());
     }
 
+    /**
+     * Keep each venue's allocation while producing the summed equipment totals used by existing PDFs.
+     *
+     * @return array{equipment: array<string, int>, equipment_others: array<int, array{name: string, qty: int}>}
+     */
+    public static function aggregateVenueEquipment(array $venueEquipment): array
+    {
+        $equipment = array_fill_keys(array_keys(self::EQUIPMENT_LABELS), 0);
+        $otherEquipment = [];
+
+        foreach ($venueEquipment as $venue) {
+            foreach ($equipment as $key => $total) {
+                $equipment[$key] = $total + max(0, (int) ($venue['equipment'][$key] ?? 0));
+            }
+
+            foreach ($venue['equipment_others'] ?? [] as $item) {
+                $name = trim((string) ($item['name'] ?? ''));
+                $quantity = max(0, (int) ($item['qty'] ?? 0));
+                if ($name === '' || $quantity === 0) {
+                    continue;
+                }
+
+                $key = mb_strtolower($name);
+                $otherEquipment[$key] ??= ['name' => $name, 'qty' => 0];
+                $otherEquipment[$key]['qty'] += $quantity;
+            }
+        }
+
+        return [
+            'equipment' => $equipment,
+            'equipment_others' => array_values($otherEquipment),
+        ];
+    }
+
     public function ticketData(): array
     {
         $p = $this->payload ?? [];

@@ -39,11 +39,25 @@
             @csrf
 
             {{-- Date & Time --}}
-            <div class="pk-step">
+            <div class="pk-step" data-request-flow-step="schedule">
                 <span class="pk-step-num">01</span>
                 <div>
                     <h2>Schedule</h2>
                     <p class="pk-step-intro">When the activity takes place.</p>
+                    <fieldset class="request-flow-choice">
+                        <legend class="pk-label">How would you like to choose?</legend>
+                        <div class="request-flow-options">
+                            <label class="pk-check">
+                                <input type="radio" name="request_flow" value="dates_first" @checked(old('request_flow', 'venue_first') === 'dates_first')>
+                                <span>Schedule first (advanced)</span>
+                            </label>
+                            <label class="pk-check">
+                                <input type="radio" name="request_flow" value="venue_first" @checked(old('request_flow', 'venue_first') === 'venue_first')>
+                                <span>Venues first (recommended)</span>
+                            </label>
+                        </div>
+                        <p class="pk-help">Choose venues first to check availability for those venues as you select dates and times.</p>
+                    </fieldset>
                     <div class="dp">
                         <div class="dp-cal">
                             <div class="dp-head">
@@ -56,7 +70,7 @@
                             <div class="dp-week" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
                             <div class="dp-grid" id="dp-grid" role="group" aria-label="Choose the date of activity"></div>
                             <ul class="dp-legend" aria-hidden="true">
-                                <li><i class="u-bg-slate-200"></i>Booked</li>
+                                <li><i class="dp-legend-booked"></i>Booked</li>
                                 <li><i class="u-bg-ink"></i>Selected</li>
                                 <li><i class="u-ring-ink"></i>Today</li>
                             </ul>
@@ -94,9 +108,11 @@
 
             @include('partials.request-form.venues', ['step' => '02', 'scheduleStep' => 1, 'facilities' => collect($facilities)])
 
+            @include('partials.request-form.equipment', ['step' => '03'])
+
             {{-- Requester + purpose (same fields as before, restyled) --}}
             <div class="pk-step">
-                <span class="pk-step-num">03</span>
+                <span class="pk-step-num">04</span>
                 <div>
                     <h2>Requester &amp; purpose</h2>
                     <p class="pk-step-intro">Who this urgent booking is for and why.</p>
@@ -125,8 +141,6 @@
                 </div>
             </div>
 
-            @include('partials.request-form.equipment', ['step' => '04'])
-
             <div class="pk-form-actions">
                 <a href="{{ route('admin.bookings.index') }}" class="pk-btn-outline">Cancel</a>
                 <button type="submit" class="pk-btn">
@@ -146,6 +160,75 @@
 </div>
 
 @include('admin.bookings.partials.booking-picker-script')
+<script>
+(function () {
+    const form = document.getElementById('direct-form');
+    const scheduleStep = form?.querySelector('[data-request-flow-step="schedule"]');
+    const venuesStep = form?.querySelector('[data-request-flow-step="venues"]');
+    const choices = Array.from(form?.querySelectorAll('input[name="request_flow"]') || []);
+    if (!form || !scheduleStep || !venuesStep || !choices.length) return;
+
+    const choiceGroup = choices[0].closest('.request-flow-choice');
+    const steps = Array.from(form.querySelectorAll('.pk-step'))
+        .filter(step => !step.parentElement.closest('.pk-step'));
+    const scheduleIndex = steps.indexOf(scheduleStep);
+    const venuesIndex = steps.indexOf(venuesStep);
+    const dates = scheduleStep.querySelector('.dp-dates');
+    const fields = dates?.parentElement;
+    const times = scheduleStep.querySelector('.dp-times');
+    const calendar = scheduleStep.querySelector('.dp');
+    const venueHint = venuesStep.querySelector('#vb-day-text');
+
+    function setFlow(flow, activate = false) {
+        form.dataset.requestFlow = flow;
+        scheduleStep.dataset.wizardOrder = String(flow === 'venue_first' ? venuesIndex : scheduleIndex);
+        venuesStep.dataset.wizardOrder = String(flow === 'venue_first' ? scheduleIndex : venuesIndex);
+        const originalStepOrder = new Map(steps.map((step, index) => [step, index]));
+        steps
+            .slice()
+            .sort((a, b) => Number(a.dataset.wizardOrder ?? originalStepOrder.get(a))
+                - Number(b.dataset.wizardOrder ?? originalStepOrder.get(b)))
+            .forEach((step, index) => {
+                const number = step.querySelector('.pk-step-num');
+                if (number) number.textContent = String(index + 1).padStart(2, '0');
+            });
+
+        const firstStep = flow === 'venue_first' ? venuesStep : scheduleStep;
+        const firstStepContent = firstStep.querySelector(':scope > div');
+        if (choiceGroup && firstStepContent && choiceGroup.parentElement !== firstStepContent) {
+            const intro = firstStepContent.querySelector(':scope > .pk-step-intro');
+            if (intro) intro.after(choiceGroup);
+            else firstStepContent.prepend(choiceGroup);
+        }
+
+        calendar?.classList.toggle('is-venue-first', flow === 'venue_first');
+        if (fields && dates && times) {
+            if (flow === 'venue_first') fields.insertBefore(times, dates);
+            else fields.append(times);
+        }
+        if (venueHint) {
+            venueHint.dataset.idle = flow === 'venue_first'
+                ? 'Select venues, then choose a date in the next step to see booked times'
+                : 'Pick a date in step 1 to see booked times';
+            if (!venuesStep.querySelector('#vb-day')?.classList.contains('is-set')) {
+                venueHint.textContent = venueHint.dataset.idle;
+            }
+        }
+
+        form.dispatchEvent(new Event('form-wizard:refresh'));
+        if (activate) {
+            form.dispatchEvent(new CustomEvent('form-wizard:activate', { detail: { step: firstStep } }));
+        }
+    }
+
+    choices.forEach(choice => choice.addEventListener('change', () => {
+        if (choice.checked) setFlow(choice.value, true);
+    }));
+    const initialChoice = choices.find(choice => choice.checked) || choices[0];
+    initialChoice.checked = true;
+    setFlow(initialChoice.value);
+})();
+</script>
 @include('partials.venue-equipment-suggest')
 <script>
 (function () {

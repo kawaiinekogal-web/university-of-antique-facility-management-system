@@ -11,6 +11,7 @@ class Signatory extends Model
         'name',
         'unit',
         'college_id',
+        'organization_id',
         'is_active',
     ];
 
@@ -21,6 +22,11 @@ class Signatory extends Model
     public function college()
     {
         return $this->belongsTo(College::class);
+    }
+
+    public function organization()
+    {
+        return $this->belongsTo(Organization::class);
     }
 
     public function scopeForCollege($query, ?int $collegeId, ?string $collegeName)

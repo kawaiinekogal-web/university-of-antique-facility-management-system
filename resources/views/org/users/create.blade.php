@@ -8,6 +8,6 @@
     'roleLabel'     => 'Organization Staff',
     'positionLabel' => 'Position in the organization',
     'headTitle'     => 'Governor',
-    'positions'     => ['Governor', 'Vice Governor', 'Secretary', 'Treasurer', 'Auditor', 'Public Information Officer', 'Adviser'],
+    'positions'     => ['Governor', 'President', 'Vice Governor', 'Secretary', 'Treasurer', 'Auditor', 'Public Information Officer', 'Org Adviser'],
 ])
 @endsection

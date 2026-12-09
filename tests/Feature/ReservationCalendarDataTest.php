@@ -47,6 +47,33 @@ class ReservationCalendarDataTest extends TestCase
             ->assertJsonPath('days.2027-02-11.items.0.who', 'College · Test College');
     }
 
+    public function test_calendar_data_includes_legacy_booked_reservations(): void
+    {
+        $requester = User::factory()->create(['role' => 'college_staff']);
+        $facility = Facility::create([
+            'name' => 'Legacy Calendar Hall',
+            'owner_type' => 'gsu',
+            'is_active' => true,
+            'availability_status' => 'available',
+        ]);
+        $booking = Booking::create([
+            'requester_id' => $requester->id,
+            'start_time' => '2027-02-13 09:00:00',
+            'end_time' => '2027-02-13 11:00:00',
+            'requester_type' => 'college',
+            'requester_unit' => 'Test College',
+            'status' => 'booked',
+            'purpose' => 'Legacy reservation',
+            'booking_code' => 'CALENDAR-LEGACY-001',
+        ]);
+        $booking->facilities()->attach($facility->id);
+
+        $this->getJson(route('calendar.data', ['month' => '2027-02']))
+            ->assertOk()
+            ->assertJsonPath('days.2027-02-13.count', 1)
+            ->assertJsonPath('days.2027-02-13.items.0.facility', 'Legacy Calendar Hall');
+    }
+
     public function test_portal_calendar_pages_render_from_the_shared_booking_query(): void
     {
         $requester = User::factory()->create(['role' => 'college_staff']);
@@ -76,7 +103,8 @@ class ReservationCalendarDataTest extends TestCase
             $this->actingAs(User::factory()->create(['role' => $role]))
                 ->get(route($route, ['month' => '2027-02']))
                 ->assertOk()
-                ->assertSee('Calendar Page Hall');
+                ->assertSee('Calendar Page Hall')
+                ->assertSee('cal-facility-placeholder', false);
         }
     }
 }

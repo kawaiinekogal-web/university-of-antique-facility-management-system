@@ -52,13 +52,15 @@
     $requester = trim(($p['requester_name'] ?? '') . (!empty($p['requester_unit']) ? ' · ' . $p['requester_unit'] : '')) ?: '—';
 @endphp
 
-<dialog class="rq-dialog" id="rq-ticket" aria-labelledby="rq-ticket-title" @if ($autoOpen) data-autoopen @endif>
+<dialog class="rq-dialog {{ $autoOpen ? 'is-celebrate' : '' }}" id="rq-ticket" aria-labelledby="rq-ticket-title" @if ($autoOpen) data-autoopen @endif>
     <div class="rq-head">
         @if ($autoOpen)
-            <span class="rq-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
+            {{-- Celebration: green banner, popping check, a short confetti burst --}}
+            <span class="rq-confetti" aria-hidden="true">@for ($i = 0; $i < 12; $i++)<i></i>@endfor</span>
+            <span class="rq-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
             <div>
-                <h2 id="rq-ticket-title">Request submitted</h2>
-                <p>Here's your ticket. Use the ticket code to track it from the home page.</p>
+                <h2 id="rq-ticket-title">Request submitted!</h2>
+                <p>You're all set. Here's your ticket. Keep the ticket code to track your request from the home page.</p>
             </div>
         @else
             <div>
@@ -138,7 +140,8 @@
 (function () {
     const dialog = document.getElementById('rq-ticket');
     if (!dialog || typeof dialog.showModal !== 'function') return;
-    const open = () => { if (!dialog.open) dialog.showModal(); };
+    // Start at the top so the banner shows even though Done takes focus (it would scroll to the bottom on phones)
+    const open = () => { if (!dialog.open) { dialog.showModal(); requestAnimationFrame(() => { dialog.scrollTop = 0; }); } };
     document.querySelectorAll('[data-ticket-open]').forEach(btn => btn.addEventListener('click', open));
     dialog.addEventListener('click', e => { if (e.target === dialog || e.target.closest('[data-close]')) dialog.close(); });
     if (dialog.hasAttribute('data-autoopen')) open();

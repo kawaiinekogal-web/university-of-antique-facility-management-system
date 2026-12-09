@@ -65,7 +65,7 @@
                         </div>
                         <p class="ctk-meta">
                             <span class="{{ ($ticket->facility || $ticket->facility_other) ? '' : 'is-removed' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14"/></svg>{{ $ticket->facility?->name ?? $ticket->facility_other ?? 'Facility removed' }}</span>
-                            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>Sent by {{ $ticket->requester_id === auth()->id() ? 'you' : ($ticket->requester?->name ?? 'a deleted account') }} · {{ $ticket->requested_at?->format('M d, Y') ?? $ticket->created_at->format('M d, Y') }}</span>
+                            <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>Sent by {{ $ticket->requester_id === auth()->id() ? 'you' : ($ticket->requester?->name ?? 'a deleted account') }} · {{ $ticket->requested_at?->format('M j, Y') ?? $ticket->created_at->format('M j, Y') }}</span>
                         </p>
                         <div class="ctk-foot">
                             <a href="{{ route('college.maintenance-tickets.show', $ticket) }}" class="pk-row-link">

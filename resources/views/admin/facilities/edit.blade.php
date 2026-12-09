@@ -8,6 +8,7 @@
     // The controller ignores owner changes for core and college-owned facilities, so lock them in the UI too.
     $ownerLocked = $isCollege || $facility->isCoreFacility();
     $ownerType = old('owner_type', $facility->owner_type);
+    $selectedOwnerCollegeId = old('college_id', $facility->college_id ?? $colleges->firstWhere('name', $facility->owner_college)?->id);
     $availability = old('availability_status', $facility->availability_status ?? 'available');
     $isActive = (bool) old('is_active', $facility->is_active);
     $ownerNames = ['gsu' => 'GSU', 'college' => 'College', 'org' => 'Organization'];
@@ -88,9 +89,15 @@
                             @error('owner_type')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                         <div id="college-field" class="pk-field {{ $ownerType !== 'college' ? 'hidden' : '' }}">
-                            <label for="owner_college" class="pk-label">College Name</label>
-                            <input type="text" name="owner_college" id="owner_college" class="pk-input" value="{{ old('owner_college', $facility->owner_college) }}" placeholder="e.g., College of Engineering" @if ($ownerLocked) disabled @endif>
-                            @error('owner_college')<p class="pk-error">{{ $message }}</p>@enderror
+                            <label for="college_id" class="pk-label">College</label>
+                            <select name="college_id" id="college_id" class="pk-input" @if ($ownerLocked) disabled @endif>
+                                <option value="">Choose a college</option>
+                                @foreach ($colleges as $college)
+                                    <option value="{{ $college->id }}" @selected((string) $selectedOwnerCollegeId === (string) $college->id)>{{ $college->name }}</option>
+                                @endforeach
+                            </select>
+                            @error('college_id')<p class="pk-error">{{ $message }}</p>@enderror
+                            <p class="pk-help">Choices are managed from <a href="{{ route('admin.colleges.index') }}">Manage colleges</a>.</p>
                         </div>
                     </div>
                 </div>
@@ -185,9 +192,18 @@
 </div>
 
 <script>
-document.getElementById('owner_type').addEventListener('change', function() {
-    document.getElementById('college-field').classList.toggle('hidden', this.value !== 'college');
-});
+const ownerTypeSelect = document.querySelector('#facility-edit-form select[name="owner_type"]');
+const collegeField = document.getElementById('college-field');
+const collegeSelect = document.getElementById('college_id');
+if (ownerTypeSelect) {
+    ownerTypeSelect.addEventListener('change', function() {
+        const isCollege = this.value === 'college';
+        collegeField.classList.toggle('hidden', !isCollege);
+        collegeSelect.required = isCollege && !collegeSelect.disabled;
+        if (!isCollege) collegeSelect.value = '';
+    });
+    collegeSelect.required = ownerTypeSelect.value === 'college' && !collegeSelect.disabled;
+}
 
 // Live preview + unsaved-changes flag (display only)
 (function () {
@@ -204,7 +220,7 @@ document.getElementById('owner_type').addEventListener('change', function() {
         $('pv-location').textContent = $('location').value.trim() || 'Location';
         $('pv-desc').textContent = $('description').value.trim() || 'No description yet.';
         const owner = $('owner_type').value;
-        const college = $('owner_college').value.trim();
+        const college = $('college_id').selectedOptions[0]?.textContent.trim() || '';
         $('pv-owner').textContent = (ownerNames[owner] || 'Owner') + (owner === 'college' && college ? ' · ' + college : '');
         const picked = document.querySelector('.facform-choice input:checked');
         const status = picked ? picked.value : 'available';

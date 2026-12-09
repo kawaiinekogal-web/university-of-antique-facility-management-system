@@ -13,7 +13,7 @@
     </strong>
     <ul class="form-errors-list">
         @foreach ($serverErrors as $key => $message)
-            <li><a href="#" data-error-key="{{ $key }}">{{ $message }}</a></li>
+            <li><a href="#" data-error-key="{{ $key }}">{{ $key === 'purpose' ? 'Purpose field' : $message }}</a></li>
         @endforeach
     </ul>
 </div>
@@ -55,12 +55,15 @@
         }
         if (v.typeMismatch && el.type === 'email') return 'Enter an email address like name@example.com.';
         if (v.patternMismatch && el.title) return el.title;
+        if (v.tooShort) return el.minLength === 10
+            ? 'Text too short (min 10 characters).'
+            : `${label} must be at least ${el.minLength} characters.`;
         if (v.rangeOverflow) return `${label} can be at most ${Number(el.max).toLocaleString()}.`;
         if (v.rangeUnderflow) return `${label} must be at least ${Number(el.min).toLocaleString()}.`;
         return `${label}: ${el.validationMessage}`;
     };
     // Where a field's message goes; a message the server already printed under the field is reused, not doubled
-    const holderFor = el => el.closest('[data-daily-venue-group]') || el.closest('[role="radiogroup"]')?.parentElement || el.closest('.vb-grid')?.parentElement || el.closest('.pk-field') || el.parentElement;
+    const holderFor = el => el.closest('[data-daily-venue-group]') || el.closest('[role="radiogroup"]')?.parentElement || el.closest('.vb-grid')?.parentElement || el.closest('.pp-block') || el.closest('.pk-field') || el.parentElement;
 
     const clearField = key => {
         form.querySelectorAll(`[data-client-error="${CSS.escape(key)}"]`).forEach(p => p.remove());
@@ -96,7 +99,7 @@
             const link = document.createElement('a');
             link.href = '#';
             link.dataset.errorKey = key;
-            link.textContent = message;
+            link.textContent = key === 'purpose' ? 'Purpose field' : message;
             li.appendChild(link);
             list.appendChild(li);
         });
@@ -115,6 +118,12 @@
         event.preventDefault();
         const el = fieldFor(link.dataset.errorKey);
         if (!el) return;
+        const venuePanel = el.closest('[data-venue-equipment-panel]');
+        if (venuePanel) {
+            venuePanel.closest('.eq-venue-widget')?.dispatchEvent(new CustomEvent('venue-equipment:focus', {
+                detail: { venueId: venuePanel.dataset.venueId },
+            }));
+        }
         (el.closest('.vb-card, .eq-tile, .pk-field') || el).scrollIntoView({ behavior: 'smooth', block: 'center' });
         el.focus({ preventScroll: true });
     });

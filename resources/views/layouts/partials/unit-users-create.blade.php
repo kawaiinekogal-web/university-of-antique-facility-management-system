@@ -10,6 +10,8 @@
     $isSelf  = $editing && $editUser->id === auth()->id();
     $title   = !$editing ? 'Add user' : ($isSelf ? 'Edit your account' : 'Edit user');
     $initial = $editing ? collect(preg_split('/\s+/', trim((string) $editUser->name)))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('') : '?';
+    $positionValue = (string) old('position', $editUser?->position ?? '');
+    $positionChoice = old('position_choice', in_array($positionValue, $positions, true) ? $positionValue : ($positionValue !== '' ? '__other' : ''));
 @endphp
 
 <div class="pk-page">
@@ -73,12 +75,22 @@
                         </div>
                         @include('layouts.partials.contact-number-input', ['value' => old('contact_number', $editUser?->contact_number)])
                         <div class="pk-field">
-                            <label for="position" class="pk-label">{{ $positionLabel }} @if ($canEditPosition)<span class="pk-req">*</span>@endif</label>
+                            <label for="{{ $canEditPosition ? 'position-choice' : 'position' }}" class="pk-label">{{ $positionLabel }} @if ($canEditPosition)<span class="pk-req">*</span>@endif</label>
                             @if ($canEditPosition)
-                                <input type="text" name="position" id="position" required maxlength="120" class="pk-input" list="position-list" value="{{ old('position', $editUser?->position) }}" placeholder="Pick one or type a title" autocomplete="off">
-                                <datalist id="position-list">
-                                    @foreach ($positions as $p)<option value="{{ $p }}"></option>@endforeach
-                                </datalist>
+                                <div data-position-field>
+                                    <select id="position-choice" name="position_choice" required class="pk-input" data-position-choice>
+                                        <option value="">Choose a position</option>
+                                        @foreach ($positions as $position)
+                                            <option value="{{ $position }}" @selected($positionChoice === $position)>{{ $position }}</option>
+                                        @endforeach
+                                        <option value="__other" @selected($positionChoice === '__other')>Other (custom title)</option>
+                                    </select>
+                                    <input type="hidden" name="position" id="position" data-position-value value="{{ $positionValue }}">
+                                    <div data-position-custom-wrapper @if ($positionChoice !== '__other') hidden @endif>
+                                        <label for="position_custom" class="pk-label">Custom title</label>
+                                        <input type="text" id="position_custom" data-position-custom maxlength="120" class="pk-input" value="{{ $positionChoice === '__other' ? $positionValue : '' }}" placeholder="Enter a custom title" @if ($positionChoice !== '__other') disabled @endif @if ($positionChoice === '__other') required @endif>
+                                    </div>
+                                </div>
                             @else
                                 <input type="text" id="position" readonly class="pk-input" value="{{ $editUser?->position ?: 'Not set' }}">
                                 <p class="pk-help">
@@ -108,11 +120,6 @@
                         @endif
                     </div>
                     @if ($canEditPosition)
-                        <div class="uu-chips" aria-label="Common positions">
-                            @foreach ($positions as $p)
-                                <button type="button" class="uu-chip" data-position="{{ $p }}">{{ $p }}</button>
-                            @endforeach
-                        </div>
                         <p class="pk-help uu-note">
                             @if ($prefix === 'college')
                                 The GSU administrator assigns one College Admin per college. College Admins can manage staff in their own college but cannot appoint another College Admin.
@@ -147,7 +154,6 @@
                                     <svg class="is-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.1A10 10 0 0112 5c6.5 0 10 7 10 7a17 17 0 01-3.2 4.1M6.6 6.6A17 17 0 002 12s3.5 7 10 7a9.7 9.7 0 005.4-1.6"/></svg>
                                 </button>
                             </div>
-                            @endif
                             @error('password')<p class="pk-error">{{ $message }}</p>@enderror
                         </div>
                         <div class="pk-field">
@@ -162,6 +168,7 @@
                             <p class="ucf-match" id="pass-match" aria-live="polite"></p>
                         </div>
                     </div>
+                    @endif
                 </div>
             </div>
 
@@ -211,11 +218,22 @@
     const $ = (id) => document.getElementById(id);
     const unit = @json((string) $unitName);
 
-    // Position chips fill the field (it stays typeable for other titles)
-    form.querySelectorAll('.uu-chip').forEach((chip) => chip.addEventListener('click', () => {
-        $('position').value = chip.dataset.position;
-        $('position').dispatchEvent(new Event('input', { bubbles: true }));
-    }));
+    const positionChoice = form.querySelector('[data-position-choice]');
+    if (positionChoice) {
+        const positionValue = form.querySelector('[data-position-value]');
+        const customWrapper = form.querySelector('[data-position-custom-wrapper]');
+        const customInput = form.querySelector('[data-position-custom]');
+        const syncPosition = () => {
+            const isCustom = positionChoice.value === '__other';
+            customWrapper.hidden = !isCustom;
+            customInput.disabled = !isCustom;
+            customInput.required = isCustom;
+            positionValue.value = isCustom ? customInput.value : positionChoice.value;
+        };
+        positionChoice.addEventListener('change', syncPosition);
+        customInput.addEventListener('input', syncPosition);
+        syncPosition();
+    }
 
     // Show / hide password
     form.querySelectorAll('.ucf-eye').forEach((btn) => btn.addEventListener('click', () => {
@@ -233,8 +251,6 @@
         $('id-avatar').textContent = name ? name.split(/\s+/).slice(0, 2).map(w => w[0].toUpperCase()).join('') : '?';
         const position = $('position').readOnly ? '' : $('position').value.trim();
         $('id-unit').textContent = [position || ($('position').readOnly ? $('position').value : ''), unit].filter(v => v && v !== 'Not set').join(' · ');
-        form.querySelectorAll('.uu-chip').forEach((c) => c.classList.toggle('is-on', c.dataset.position === position));
-
         const password = $('password'), confirmation = $('password_confirmation'), match = $('pass-match');
         if (password && confirmation && match) {
             const p = password.value, c = confirmation.value;

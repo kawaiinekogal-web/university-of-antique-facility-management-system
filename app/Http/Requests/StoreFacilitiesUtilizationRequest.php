@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 use App\Models\Booking;
+use App\Models\Equipment;
 use App\Models\Facility;
 use App\Models\FormSubmission;
 use App\Rules\OperatingHours;
@@ -32,16 +33,15 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
         if ($this->boolean('noted_signatory_na')) {
             $this->merge(['noted_signatory_id' => 'na']);
         }
+
+        $this->expandSingleScheduleAcrossDateRange();
     }
 
     public function rules(): array
     {
         $requiresAddress = $this->routeIs('public.request.store');
         $multiDay = $this->isMultiDayRequest();
-        $purposeRules = ['required', 'string', 'max:500'];
-        if (! $requiresAddress) {
-            $purposeRules[] = 'min:100';
-        }
+        $purposeRules = ['bail', 'required', 'string', 'min:10', 'max:500'];
 
         $facilityAvailability = function ($attribute, $value, $fail) {
             if (! is_array($value) || collect($value)->contains(fn ($id) => ! is_scalar($id) || ! is_numeric($id))) {
@@ -76,6 +76,16 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
                 $dailySchedules
             )
             : [new WithinVenueCapacity($this->input('facility_ids'))];
+        $uniqueDailyFacilityIds = function ($attribute, $value, $fail) {
+            if (! is_array($value) || collect($value)->contains(fn ($id) => ! is_scalar($id) || ! is_numeric($id))) {
+                return;
+            }
+
+            $ids = array_map('intval', $value);
+            if (count($ids) !== count(array_unique($ids))) {
+                $fail('A venue may only be selected once per day.');
+            }
+        };
 
         $equipmentRules = $multiDay
             ? [
@@ -88,16 +98,18 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
                 'qty_led' => ['prohibited'],
                 'equipment_other' => ['prohibited'],
                 'other_equipment' => ['prohibited'],
+                'venue_equipment' => ['prohibited'],
             ]
             : [
                 'qty_monobloc' => 'nullable|integer|min:0',
                 'qty_table' => 'nullable|integer|min:0',
                 'qty_fan' => 'nullable|integer|min:0',
                 'qty_rostrum' => 'nullable|integer|min:0',
-                'qty_flag' => 'nullable|integer|min:0',
-                'qty_sound' => 'nullable|integer|min:0',
-                'qty_led' => 'nullable|integer|min:0',
+                'qty_flag' => 'nullable|integer|in:0,1',
+                'qty_sound' => 'nullable|integer|in:0,1',
+                'qty_led' => 'nullable|integer|in:0,1',
                 'equipment_other' => 'nullable|string|max:255',
+                'venue_equipment' => 'nullable|array',
                 ...FormSubmission::OTHER_EQUIPMENT_RULES,
             ];
 
@@ -127,7 +139,7 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
                 : ['prohibited'],
             'daily_schedules.*' => [
                 'required',
-                'array:date,start_time,end_time,facility_ids,qty_monobloc,qty_table,qty_fan,qty_rostrum,qty_flag,qty_sound,qty_led,other_equipment',
+                'array:date,start_time,end_time,facility_ids,qty_monobloc,qty_table,qty_fan,qty_rostrum,qty_flag,qty_sound,qty_led,other_equipment,venue_equipment',
             ],
             'daily_schedules.*.date' => ['required', 'date_format:Y-m-d'],
             'daily_schedules.*.start_time' => ['required', 'date_format:H:i', new OperatingHours],
@@ -146,21 +158,48 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
                 },
             ],
             'daily_schedules.*.facility_ids' => $multiDay
-                ? ['required', 'array', 'min:1', $facilityAvailability]
+                ? ['required', 'array', 'min:1', $uniqueDailyFacilityIds, $facilityAvailability]
                 : ['prohibited'],
             'daily_schedules.*.facility_ids.*' => $multiDay
-                ? ['required', 'integer', 'distinct', 'exists:facilities,id']
+                ? ['required', 'integer', 'exists:facilities,id']
                 : ['prohibited'],
             'daily_schedules.*.qty_monobloc' => ['nullable', 'integer', 'min:0'],
             'daily_schedules.*.qty_table' => ['nullable', 'integer', 'min:0'],
             'daily_schedules.*.qty_fan' => ['nullable', 'integer', 'min:0'],
             'daily_schedules.*.qty_rostrum' => ['nullable', 'integer', 'min:0'],
-            'daily_schedules.*.qty_flag' => ['nullable', 'integer', 'min:0'],
-            'daily_schedules.*.qty_sound' => ['nullable', 'integer', 'min:0'],
-            'daily_schedules.*.qty_led' => ['nullable', 'integer', 'min:0'],
+            'daily_schedules.*.qty_flag' => ['nullable', 'integer', 'in:0,1'],
+            'daily_schedules.*.qty_sound' => ['nullable', 'integer', 'in:0,1'],
+            'daily_schedules.*.qty_led' => ['nullable', 'integer', 'in:0,1'],
             'daily_schedules.*.other_equipment' => ['nullable', 'array', 'max:10'],
             'daily_schedules.*.other_equipment.*.name' => ['nullable', 'string', 'max:100'],
             'daily_schedules.*.other_equipment.*.qty' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'venue_equipment.*' => ['array:qty_monobloc,qty_table,qty_fan,qty_rostrum,qty_flag,qty_sound,qty_led,other_equipment,catalog_equipment'],
+            'venue_equipment.*.qty_monobloc' => ['nullable', 'integer', 'min:0'],
+            'venue_equipment.*.qty_table' => ['nullable', 'integer', 'min:0'],
+            'venue_equipment.*.qty_fan' => ['nullable', 'integer', 'min:0'],
+            'venue_equipment.*.qty_rostrum' => ['nullable', 'integer', 'min:0'],
+            'venue_equipment.*.qty_flag' => ['required', 'integer', 'in:0,1'],
+            'venue_equipment.*.qty_sound' => ['required', 'integer', 'in:0,1'],
+            'venue_equipment.*.qty_led' => ['required', 'integer', 'in:0,1'],
+            'venue_equipment.*.other_equipment' => ['nullable', 'array', 'max:10'],
+            'venue_equipment.*.other_equipment.*.name' => ['nullable', 'string', 'max:100'],
+            'venue_equipment.*.other_equipment.*.qty' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'venue_equipment.*.catalog_equipment' => ['nullable', 'array'],
+            'venue_equipment.*.catalog_equipment.*' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'daily_schedules.*.venue_equipment' => ['nullable', 'array'],
+            'daily_schedules.*.venue_equipment.*' => ['array:qty_monobloc,qty_table,qty_fan,qty_rostrum,qty_flag,qty_sound,qty_led,other_equipment,catalog_equipment'],
+            'daily_schedules.*.venue_equipment.*.qty_monobloc' => ['nullable', 'integer', 'min:0'],
+            'daily_schedules.*.venue_equipment.*.qty_table' => ['nullable', 'integer', 'min:0'],
+            'daily_schedules.*.venue_equipment.*.qty_fan' => ['nullable', 'integer', 'min:0'],
+            'daily_schedules.*.venue_equipment.*.qty_rostrum' => ['nullable', 'integer', 'min:0'],
+            'daily_schedules.*.venue_equipment.*.qty_flag' => ['required', 'integer', 'in:0,1'],
+            'daily_schedules.*.venue_equipment.*.qty_sound' => ['required', 'integer', 'in:0,1'],
+            'daily_schedules.*.venue_equipment.*.qty_led' => ['required', 'integer', 'in:0,1'],
+            'daily_schedules.*.venue_equipment.*.other_equipment' => ['nullable', 'array', 'max:10'],
+            'daily_schedules.*.venue_equipment.*.other_equipment.*.name' => ['nullable', 'string', 'max:100'],
+            'daily_schedules.*.venue_equipment.*.other_equipment.*.qty' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'daily_schedules.*.venue_equipment.*.catalog_equipment' => ['nullable', 'array'],
+            'daily_schedules.*.venue_equipment.*.catalog_equipment.*' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'purpose'       => $purposeRules,
             'street_address' => [Rule::requiredIf($requiresAddress), 'nullable', 'string', 'max:255'],
             'barangay' => [Rule::requiredIf($requiresAddress), 'nullable', 'string', 'max:120'],
@@ -171,8 +210,19 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
             'venue_others'  => 'nullable|string|max:255',
 
             // Noted by (signatory)
-            'noted_signatory_id' => 'nullable|string',
-            'noted_signatory_custom' => 'nullable|string|max:255',
+            'noted_signatory_id' => [
+                Rule::requiredIf(fn () => $this->routeIs('college.requests.facilities.store') && ! $this->boolean('noted_signatory_na')),
+                'nullable',
+                'string',
+            ],
+            'noted_signatory_custom' => [
+                Rule::requiredIf(fn () => $this->routeIs('college.requests.facilities.store')
+                    && ! $this->boolean('noted_signatory_na')
+                    && $this->input('noted_signatory_id') === 'custom'),
+                'nullable',
+                'string',
+                'max:255',
+            ],
             'noted_signatory_na' => 'nullable|boolean',
 
             // Receipt and supporting documents
@@ -208,7 +258,7 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
             'daily_schedules.*.facility_ids.required' => 'Select at least one venue for this day.',
             'daily_schedules.*.facility_ids.min' => 'Select at least one venue for this day.',
             'purpose.required' => 'Describe what the venue will be used for.',
-            'purpose.min' => 'Describe the event in at least 100 characters.',
+            'purpose.min' => 'Text too short (min 10 characters).',
             'number_of_persons.required' => 'Enter the number of persons attending.',
             'account_unit.required' => $this->routeIs('college.*')
                 ? "Your account has no college name yet, so this request can't be filed. Ask the GSU administrator to add your college to your account."
@@ -221,6 +271,7 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
     {
         $validator->after(function (Validator $validator) {
             $data = $validator->getData();
+            $this->validateCatalogEquipment($validator, $data);
             $multiDay = $this->isMultiDayRequest();
             if ($multiDay) {
                 foreach (['date_activity', 'date_end', 'daily_schedules'] as $field) {
@@ -235,9 +286,20 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
                 }
 
                 $schedules = $data['daily_schedules'] ?? [];
+                foreach ($schedules as $index => $schedule) {
+                    if (isset($schedule['venue_equipment'])
+                        && ! $this->venueEquipmentMatchesFacilityIds($schedule['venue_equipment'], $schedule['facility_ids'])) {
+                        $validator->errors()->add(
+                            "daily_schedules.{$index}.venue_equipment",
+                            'Set equipment for each selected venue only.'
+                        );
+                        return;
+                    }
+                }
+
                 $startDay = Carbon::parse($data['date_activity'])->startOfDay();
                 $endDay = Carbon::parse($data['date_end'])->startOfDay();
-                $expectedDays = $startDay->diffInDays($endDay) + 1;
+                $expectedDays = (int) $startDay->diffInDays($endDay) + 1;
                 if (count($schedules) !== $expectedDays) {
                     $validator->errors()->add('daily_schedules', 'Enter one complete schedule for every selected day.');
                     return;
@@ -285,9 +347,15 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
                 }
             }
             foreach ($validator->errors()->keys() as $errorKey) {
-                if (str_starts_with($errorKey, 'facility_ids.')) {
+                if (str_starts_with($errorKey, 'facility_ids.') || str_starts_with($errorKey, 'venue_equipment.')) {
                     return;
                 }
+            }
+
+            if (isset($data['venue_equipment'])
+                && ! $this->venueEquipmentMatchesFacilityIds($data['venue_equipment'], $data['facility_ids'])) {
+                $validator->errors()->add('venue_equipment', 'Set equipment for each selected venue only.');
+                return;
             }
 
             $facilityIds = array_map('intval', $data['facility_ids']);
@@ -318,6 +386,60 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
         });
     }
 
+    private function validateCatalogEquipment(Validator $validator, array $data): void
+    {
+        $allocations = [];
+        $venueEquipmentData = $data['venue_equipment'] ?? [];
+        if (is_array($venueEquipmentData)) {
+            foreach ($venueEquipmentData as $venueId => $venueEquipment) {
+                if (is_array($venueEquipment)
+                    && is_array($venueEquipment['catalog_equipment'] ?? null)) {
+                    $allocations["venue_equipment.{$venueId}.catalog_equipment"] = $venueEquipment['catalog_equipment'];
+                }
+            }
+        }
+        $dailySchedules = $data['daily_schedules'] ?? [];
+        if (is_array($dailySchedules)) {
+            foreach ($dailySchedules as $scheduleIndex => $schedule) {
+                $dailyVenueEquipment = is_array($schedule) ? ($schedule['venue_equipment'] ?? []) : [];
+                if (! is_array($dailyVenueEquipment)) {
+                    continue;
+                }
+                foreach ($dailyVenueEquipment as $venueId => $venueEquipment) {
+                    if (is_array($venueEquipment)
+                        && is_array($venueEquipment['catalog_equipment'] ?? null)) {
+                        $allocations["daily_schedules.{$scheduleIndex}.venue_equipment.{$venueId}.catalog_equipment"] = $venueEquipment['catalog_equipment'];
+                    }
+                }
+            }
+        }
+
+        $ids = collect($allocations)
+            ->flatMap(fn (array $items) => array_keys($items))
+            ->filter(fn ($id) => ctype_digit((string) $id))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+        if ($ids->isEmpty()) {
+            return;
+        }
+
+        $activeIds = Equipment::whereIn('id', $ids)
+            ->where('is_active', true)
+            ->where('is_requestable', true)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        foreach ($allocations as $path => $items) {
+            foreach (array_keys($items) as $id) {
+                if (! ctype_digit((string) $id) || ! in_array((int) $id, $activeIds, true)) {
+                    $validator->errors()->add("{$path}.{$id}", 'Choose an active requestable equipment item.');
+                }
+            }
+        }
+    }
+
     private function isMultiDayRequest(): bool
     {
         $start = $this->input('date_activity');
@@ -328,6 +450,55 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
             && Carbon::hasFormat($start, 'Y-m-d')
             && Carbon::hasFormat($end, 'Y-m-d')
             && $end > $start;
+    }
+
+    private function expandSingleScheduleAcrossDateRange(): void
+    {
+        $schedules = $this->input('daily_schedules');
+        if (! $this->isMultiDayRequest() || ! is_array($schedules) || count($schedules) !== 1) {
+            return;
+        }
+
+        $schedule = array_values($schedules)[0];
+        $startValue = $this->input('date_activity');
+        $endValue = $this->input('date_end');
+        if (! is_array($schedule) || ($schedule['date'] ?? null) !== $startValue) {
+            return;
+        }
+
+        $start = \DateTimeImmutable::createFromFormat('!Y-m-d', $startValue);
+        $end = \DateTimeImmutable::createFromFormat('!Y-m-d', $endValue);
+        if (! $start || ! $end || $start->format('Y-m-d') !== $startValue || $end->format('Y-m-d') !== $endValue) {
+            return;
+        }
+
+        $days = $start->diff($end)->days;
+        if ($days === false || $days < 1 || $days > 13) {
+            return;
+        }
+
+        $expanded = [];
+        for ($date = $start; $date <= $end; $date = $date->modify('+1 day')) {
+            $daySchedule = $schedule;
+            $daySchedule['date'] = $date->format('Y-m-d');
+            $expanded[] = $daySchedule;
+        }
+
+        $this->merge(['daily_schedules' => $expanded]);
+    }
+
+    private function venueEquipmentMatchesFacilityIds(mixed $venueEquipment, mixed $facilityIds): bool
+    {
+        if (! is_array($venueEquipment) || ! is_array($facilityIds)) {
+            return false;
+        }
+
+        $selectedIds = array_map(fn ($id) => (string) (int) $id, $facilityIds);
+        $equipmentIds = array_map(fn ($id) => (string) (int) $id, array_keys($venueEquipment));
+        sort($selectedIds, SORT_STRING);
+        sort($equipmentIds, SORT_STRING);
+
+        return $selectedIds === $equipmentIds;
     }
 
     public function attributes(): array

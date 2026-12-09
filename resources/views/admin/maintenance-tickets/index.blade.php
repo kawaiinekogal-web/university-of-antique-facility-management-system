@@ -88,7 +88,7 @@
                                     </span>
                                 </td>
                                 <td><span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst(str_replace('_', ' ', $ticket->status)) }}</span></td>
-                                <td class="pk-nowrap">{{ $ticket->requested_at?->format('M d, Y') ?? $ticket->created_at->format('M d, Y') }}</td>
+                                <td class="pk-nowrap">{{ $ticket->requested_at?->format('M j, Y') ?? $ticket->created_at->format('M j, Y') }}</td>
                                 <td>
                                     <a class="pk-row-link" href="{{ route('admin.maintenance-tickets.show', $ticket) }}">
                                         Review
@@ -135,7 +135,7 @@
                                     </span>
                                 </td>
                                 <td><span class="pk-pill {{ $ticketTone($ticket->status) }}">{{ ucfirst(str_replace('_', ' ', $ticket->status)) }}</span></td>
-                                <td class="pk-nowrap">{{ $ticket->completed_at?->format('M d, Y') ?? '-' }}</td>
+                                <td class="pk-nowrap">{{ $ticket->completed_at?->format('M j, Y') ?? '-' }}</td>
                                 <td>
                                     <a class="pk-row-link" href="{{ route('admin.maintenance-tickets.show', $ticket) }}">
                                         Review

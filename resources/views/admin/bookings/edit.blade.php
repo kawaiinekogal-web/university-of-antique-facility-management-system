@@ -6,7 +6,7 @@
      venue board, equipment tiles, summary ticket). Field names and both forms are unchanged. --}}
 @php
     $statusTone = match ($booking->status) {
-        'reserved'    => 'is-info',
+        'reserved'    => 'is-final',
         'rescheduled', 'pending' => 'is-warn',
         'completed'   => 'is-good',
         'cancelled'   => 'is-bad',
@@ -280,17 +280,20 @@
                         @foreach($equipmentFields as $field => $label)
                             <div class="eq-tile" data-field="{{ $field }}">
                                 <div class="eq-head">
-                                    <span class="eq-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{!! $equipmentIcons[$field] !!}</svg></span>
-                                    <label for="{{ $field }}" class="eq-name">{{ $label }}</label>
+                                    <div class="eq-title">
+                                        <span class="eq-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{!! $equipmentIcons[$field] !!}</svg></span>
+                                        <label for="{{ $field }}" class="eq-name">{{ $label }}</label>
+                                    </div>
+                                    <div class="eq-qty">
+                                        <input type="number" class="eq-count" min="0" inputmode="numeric" name="{{ $field }}" id="{{ $field }}" value="{{ old($field, $equip[$map[$field]] ?? 0) }}" data-label="{{ $label }}">
+                                        <span class="eq-unit" aria-hidden="true">qty</span>
+                                    </div>
                                 </div>
                                 <div class="eq-ctrl">
+                                    <button type="button" class="eq-step" onclick="adjustQty('{{ $field }}', -10)" aria-label="{{ $label }} minus 10">&minus;10</button>
                                     <button type="button" class="eq-round" onclick="adjustQty('{{ $field }}', -1)" aria-label="{{ $label }} minus 1">&minus;</button>
-                                    <input type="number" class="eq-count" min="0" inputmode="numeric" name="{{ $field }}" id="{{ $field }}" value="{{ old($field, $equip[$map[$field]] ?? 0) }}" data-label="{{ $label }}">
                                     <button type="button" class="eq-round" onclick="adjustQty('{{ $field }}', 1)" aria-label="{{ $label }} plus 1">+</button>
-                                </div>
-                                <div class="eq-more">
-                                    <button type="button" onclick="adjustQty('{{ $field }}', -10)" aria-label="{{ $label }} minus 10">&minus;10</button>
-                                    <button type="button" onclick="adjustQty('{{ $field }}', 10)" aria-label="{{ $label }} plus 10">+10</button>
+                                    <button type="button" class="eq-step" onclick="adjustQty('{{ $field }}', 10)" aria-label="{{ $label }} plus 10">+10</button>
                                 </div>
                             </div>
                         @endforeach
@@ -338,7 +341,7 @@
                 </div>
                 <dl class="bke-rows">
                     <div><dt>Venues</dt><dd>{{ $venueNames->isNotEmpty() ? $venueNames->implode(', ') : 'Unknown' }}</dd></div>
-                    <div><dt>When</dt><dd>{{ $booking->start_time?->format('M d, Y') ?? '—' }} · {{ $booking->start_time?->format('g:i A') ?? '—' }} – {{ $booking->end_time?->format('g:i A') ?? '—' }}</dd></div>
+                    <div><dt>When</dt><dd>{{ $booking->start_time?->format('M j, Y') ?? '—' }} · {{ $booking->start_time?->format('g:i A') ?? '—' }} – {{ $booking->end_time?->format('g:i A') ?? '—' }}</dd></div>
                     <div><dt>Equipment</dt><dd>{{ $equipInUse->isNotEmpty() ? $equipInUse->map(fn ($e) => $e['qty'] . ' × ' . $e['label'])->implode(', ') : 'None' }}</dd></div>
                     <div><dt>Status</dt><dd><span class="pk-pill {{ $statusTone }}">{{ ucfirst($booking->status) }}</span></dd></div>
                 </dl>

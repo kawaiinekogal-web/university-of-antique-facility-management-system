@@ -24,7 +24,14 @@ class PasswordResetController extends Controller
         $validated = $request->validate([
             'token' => ['required'],
             'email' => ['required', 'email'],
-            'password' => ['required', 'confirmed', PasswordRule::min(8)->max(94)->mixedCase()->symbols()],
+            'password' => ['required', PasswordRule::min(8)->max(94)->mixedCase()->symbols()],
+            'password_confirmation' => ['required', 'string', 'same:password'],
+        ], [
+            'password.min' => 'Password must be at least 8 characters.',
+            'password.max' => 'Password must be no more than 94 characters.',
+            'password.mixed' => 'Include at least one uppercase and one lowercase letter.',
+            'password.symbols' => 'Include at least one symbol, such as ! or #.',
+            'password_confirmation.same' => 'Password confirmation does not match.',
         ]);
 
         $status = Password::reset($validated, function ($user, string $password) {

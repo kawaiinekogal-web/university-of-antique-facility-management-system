@@ -53,16 +53,10 @@
     </main>
 
     @unless ($isPortalPage)
-        <div class="public-theme-switcher theme-switcher" role="group" aria-label="Color theme">
-            <button type="button" data-theme-choice="light" aria-pressed="true" aria-label="Light mode">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
-                <span>Light</span>
-            </button>
-            <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark mode">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 15.2A9 9 0 118.8 3 7 7 0 0021 15.2z"/></svg>
-                <span>Dark</span>
-            </button>
-        </div>
+        <button type="button" class="theme-toggle public-theme-toggle" data-theme-toggle aria-label="Switch to dark mode">
+            <svg class="theme-toggle-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
+            <svg class="theme-toggle-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M21 15.2A9 9 0 118.8 3 7 7 0 0021 15.2z"/></svg>
+        </button>
     @endunless
 
     @include('layouts.partials.confirmation-dialog')
@@ -115,13 +109,14 @@
 </div>
 <script>
 (function () {
-    const buttons = document.querySelectorAll('[data-theme-choice]');
+    const toggles = document.querySelectorAll('[data-theme-toggle]');
     const applyTheme = (theme) => {
         document.documentElement.dataset.theme = theme;
         try { localStorage.setItem('ua-theme', theme); } catch (error) {}
-        buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.themeChoice === theme)));
+        toggles.forEach((toggle) => toggle.setAttribute('aria-label', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'));
+        document.dispatchEvent(new CustomEvent('ua-theme-change', { detail: { theme } })); // lets canvas charts recolour
     };
-    buttons.forEach((button) => button.addEventListener('click', () => applyTheme(button.dataset.themeChoice)));
+    toggles.forEach((toggle) => toggle.addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')));
     applyTheme(document.documentElement.dataset.theme || 'light');
 })();
 </script>

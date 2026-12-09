@@ -11,7 +11,7 @@
         'cancelled'   => 'Cancelled',
     ];
     $bookingTone = fn ($s) => match ($s) {
-        'reserved'    => 'is-info',
+        'reserved'    => 'is-final',
         'rescheduled' => 'is-warn',
         'pending'     => 'is-warn',
         'completed'   => 'is-good',
@@ -56,7 +56,7 @@
     </nav>
 
     <!-- Filter Form -->
-    <form method="GET" action="{{ route('admin.bookings.index') }}" class="rsv-filter">
+    <form method="GET" action="{{ route('admin.bookings.index') }}" class="rsv-filter" data-mobile-filters>
         @if ($currentStatus !== '')
             <input type="hidden" name="status" value="{{ $currentStatus }}">
         @endif
@@ -141,10 +141,10 @@
                                             @if ($dayCount > 1)
                                                 {{-- Multi-day: the range is the headline, so it reads until when the event runs --}}
                                                 <span class="rsv-time">{{ $booking->start_time->format($booking->start_time->year === $lastDay->start_time->year ? 'M j' : 'M j, Y') }} – {{ $lastDay->start_time->format('M j, Y') }}</span>
-                                                <span class="rsv-year">{{ $booking->start_time->format('H:i') }} – {{ $booking->end_time?->format('H:i') }} daily</span>
+                                                <span class="rsv-year">{{ $booking->start_time->format('g:i A') }} – {{ $booking->end_time?->format('g:i A') }} daily</span>
                                             @else
-                                                <span class="rsv-time">{{ $booking->start_time->format('H:i') }} – {{ $booking->end_time?->format('H:i') }}</span>
-                                                <span class="rsv-year">{{ $booking->start_time->format('M d, Y') }}</span>
+                                                <span class="rsv-time">{{ $booking->start_time->format('g:i A') }} – {{ $booking->end_time?->format('g:i A') }}</span>
+                                                <span class="rsv-year">{{ $booking->start_time->format('M j, Y') }}</span>
                                             @endif
                                         </span>
                                     </div>

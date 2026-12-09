@@ -33,9 +33,11 @@
 
             @include('partials.request-form.venues', ['step' => '02', 'scheduleStep' => 1, 'facilities' => collect($coreFacilities ?? [])->values()])
 
+            @include('partials.request-form.equipment', ['step' => '03'])
+
             {{-- Purpose + Noted by --}}
             <div class="pk-step">
-                <span class="pk-step-num">03</span>
+                <span class="pk-step-num">04</span>
                 <div>
                     <h2>Purpose &amp; signatory</h2>
                     <p class="pk-step-intro">Tell GSU what the event is, then choose the Dean or Program Head who will note your request.</p>
@@ -44,61 +46,50 @@
 
                     <div class="pp-block">
                         <p class="pp-title"><span class="pp-title-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>Who will note it? <span class="pk-req u-text-danger">*</span></p>
-                        <p class="pp-sub">Organization requests must be noted by a college <strong>Dean</strong> or <strong>Program Head</strong>, even if you're the Governor or another officer. Pick one and type their name.</p>
+                        <p class="pp-sub">Organization requests are normally noted by a college <strong>Dean</strong> or <strong>Program Head</strong>, even if you're the Governor or another officer. Choose a listed signatory, enter someone else, or mark not applicable to use your name.</p>
                         <label class="pk-check u-mb-8">
                             <input type="checkbox" name="noted_signatory_na" id="noted-signatory-na" value="1" @checked(old('noted_signatory_na'))>
                             <span>Not applicable — use {{ auth()->user()->name }} as “Noted by”</span>
                         </label>
 
-                        @error('noted_signatory_id')<p class="pk-error sg-error">{{ $message }}</p>@enderror
                         @error('noted_signatory_name')<p class="pk-error sg-error">{{ $message }}</p>@enderror
                         @error('noted_signatory_position')<p class="pk-error sg-error">{{ $message }}</p>@enderror
 
                         @php
-                            $notedCards = [
-                                'dean'         => ['Dean', 'DN', 'Name of the Dean'],
-                                'program_head' => ['Program Head', 'PH', 'Name of the Program Head'],
-                            ];
+                            $legacyNoted = in_array($notedOld, ['dean', 'program_head'], true);
+                            $manualNoted = $notedOld === 'custom' || $legacyNoted;
                         @endphp
-                        <div class="sg-grid sg-grid--noted" role="radiogroup" aria-label="Noted by" aria-required="true">
-                            @foreach ($notedCards as $value => [$title, $initials, $placeholder])
-                                <div class="sg-card">
-                                    <input type="radio" name="noted_signatory_id" id="sg-{{ $value }}" value="{{ $value }}" required {{ $notedOld === $value ? 'checked' : '' }}>
-                                    <label for="sg-{{ $value }}">
-                                        <span class="sg-avatar" aria-hidden="true">{{ $initials }}</span>
-                                        <span class="u-minw-0"><span class="sg-name">{{ $title }}</span><span class="sg-role">College {{ strtolower($title) }}</span></span>
-                                        <span class="sg-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
-                                        <span class="sg-type">
-                                            <input type="text" name="noted_signatory_name" class="sg-type-input" data-noted-for="{{ $value }}" maxlength="255" autocomplete="name"
-                                                   placeholder="{{ $placeholder }}" aria-label="{{ $placeholder }}"
-                                                   value="{{ $notedOld === $value ? old('noted_signatory_name') : '' }}" {{ $notedOld === $value ? 'required' : 'disabled' }}>
-                                        </span>
-                                    </label>
-                                </div>
-                            @endforeach
-
-                            <div class="sg-card">
-                                <input type="radio" name="noted_signatory_id" id="sg-custom" value="custom" required {{ $notedOld === 'custom' ? 'checked' : '' }}>
-                                <label for="sg-custom">
-                                    <span class="sg-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></span>
-                                    <span class="u-minw-0"><span class="sg-name">Someone else</span><span class="sg-role">Type position &amp; name</span></span>
-                                    <span class="sg-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
-                                    <span class="sg-type sg-type--pair">
-                                        <input type="text" name="noted_signatory_position" class="sg-type-input" data-noted-for="custom" maxlength="120" autocomplete="organization-title"
-                                               placeholder="Position, e.g. OIC Dean" aria-label="Their position"
-                                               value="{{ $notedOld === 'custom' ? old('noted_signatory_position') : '' }}" {{ $notedOld === 'custom' ? 'required' : 'disabled' }}>
-                                        <input type="text" name="noted_signatory_name" class="sg-type-input" data-noted-for="custom" maxlength="255" autocomplete="name"
-                                               placeholder="Their name" aria-label="Their name"
-                                               value="{{ $notedOld === 'custom' ? old('noted_signatory_name') : '' }}" {{ $notedOld === 'custom' ? 'required' : 'disabled' }}>
-                                    </span>
-                                </label>
-                            </div>
+                        <div class="pk-field">
+                            <label for="noted_signatory_id" class="pk-label">Choose a Dean or Program Head <span class="pk-req">*</span></label>
+                            <select name="noted_signatory_id" id="noted_signatory_id" class="pk-input" required>
+                                <option value="" disabled @selected($notedOld === '')>Select a signatory</option>
+                                @foreach ($collegeSignatories as $signatory)
+                                    <option value="{{ $signatory->type }}:{{ $signatory->id }}" @selected($notedOld === $signatory->type . ':' . $signatory->id)>
+                                        {{ $signatory->name }} — {{ $signatory->type === 'dean' ? 'Dean' : 'Program Head' }}{{ $signatory->unit ? ' · ' . $signatory->unit : '' }}
+                                    </option>
+                                @endforeach
+                                @if ($legacyNoted)
+                                    <option value="{{ $notedOld }}" selected>{{ $notedOld === 'dean' ? 'Dean' : 'Program Head' }} (previous selection)</option>
+                                @endif
+                                <option value="custom" @selected($notedOld === 'custom')>Someone else (enter position and name)</option>
+                            </select>
+                            @error('noted_signatory_id')<p class="pk-error sg-error">{{ $message }}</p>@enderror
+                        </div>
+                        <div id="noted-custom-fields" class="sg-type--pair" @if (!$manualNoted) hidden @endif>
+                            <label class="pk-field">
+                                <span class="pk-label">Position <span class="pk-req">*</span></span>
+                                <input type="text" name="noted_signatory_position" class="pk-input" data-noted-for="custom" maxlength="120" autocomplete="organization-title"
+                                       placeholder="e.g. OIC Dean" value="{{ old('noted_signatory_position') }}" @if (!$notedOld || $notedOld !== 'custom') disabled @endif @if ($notedOld === 'custom') required @endif>
+                            </label>
+                            <label class="pk-field">
+                                <span class="pk-label">Name <span class="pk-req">*</span></span>
+                                <input type="text" name="noted_signatory_name" class="pk-input" data-noted-for="custom" maxlength="255" autocomplete="name"
+                                       placeholder="Their name" value="{{ old('noted_signatory_name') }}" @if (!$manualNoted) disabled @endif required>
+                            </label>
                         </div>
                     </div>
                 </div>
             </div>
-
-            @include('partials.request-form.equipment', ['step' => '04'])
 
             @include('partials.request-form.documents', ['step' => '05'])
 
@@ -120,34 +111,32 @@
 
 @include('partials.request-form.script', ['formId' => 'request-form'])
 <script>
-// Noted by (required): a college Dean or Program Head, or someone else with their position
+// Managed signatories supply their saved names; custom entries need a name and position.
 (function () {
-    const notedRadios = document.querySelectorAll('input[name="noted_signatory_id"]');
+    const notedSelect = document.getElementById('noted_signatory_id');
+    const customFields = document.getElementById('noted-custom-fields');
+    const customName = document.querySelector('[name="noted_signatory_name"]');
+    const customPosition = document.querySelector('[name="noted_signatory_position"]');
     const notApplicable = document.getElementById('noted-signatory-na');
 
-    // Only the picked card's boxes are sent (and required); focus its first box
-    function updateNotedUI(focus) {
-        const picked = document.querySelector('input[name="noted_signatory_id"]:checked');
-        if (notApplicable?.checked) {
-            notedRadios.forEach(radio => { radio.disabled = true; });
-            document.querySelectorAll('[data-noted-for]').forEach(box => {
-                box.disabled = true;
-                box.required = false;
-            });
-            return;
-        }
-        notedRadios.forEach(radio => { radio.disabled = false; });
-        document.querySelectorAll('[data-noted-for]').forEach(box => {
-            const on = !!picked && box.dataset.notedFor === picked.value;
-            box.disabled = !on;
-            box.required = on;
-        });
-        const first = picked && picked.closest('.sg-card').querySelector('.sg-type-input');
-        if (focus && first) first.focus({ preventScroll: true });
+    function updateNotedUI() {
+        const selected = notedSelect.value;
+        const isCustom = selected === 'custom';
+        const isLegacy = ['dean', 'program_head'].includes(selected);
+        const useCustomFields = isCustom || isLegacy;
+        const disabled = notApplicable.checked;
+
+        notedSelect.disabled = disabled;
+        customFields.hidden = !useCustomFields;
+        customName.disabled = disabled || !useCustomFields;
+        customName.required = !disabled && useCustomFields;
+        customPosition.disabled = disabled || !isCustom;
+        customPosition.required = !disabled && isCustom;
     }
-    notedRadios.forEach(r => r.addEventListener('change', () => updateNotedUI(true)));
-    notApplicable?.addEventListener('change', () => updateNotedUI(false));
-    updateNotedUI(false);
+
+    notedSelect.addEventListener('change', updateNotedUI);
+    notApplicable.addEventListener('change', updateNotedUI);
+    updateNotedUI();
 })();
 </script>
 @include('partials.venue-equipment-suggest')

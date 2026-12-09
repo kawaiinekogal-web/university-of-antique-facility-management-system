@@ -17,7 +17,7 @@ class ReservationCalendarService
                 $month->copy()->startOfMonth(),
                 $month->copy()->endOfMonth(),
             ])
-            ->whereIn('status', ['reserved', 'rescheduled'])
+            ->whereIn('status', ['reserved', 'rescheduled', 'booked'])
             ->orderBy('start_time')
             ->get();
     }

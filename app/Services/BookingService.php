@@ -67,7 +67,8 @@ class BookingService
         $facilityIds = [];
         if ($usesDailySchedules) {
             $dailySchedules = $payload['daily_schedules'];
-            if (! is_array($dailySchedules) || count($dailySchedules) !== $startDay->diffInDays($endDay) + 1) {
+            $expectedDays = (int) $startDay->diffInDays($endDay) + 1;
+            if (! is_array($dailySchedules) || count($dailySchedules) !== $expectedDays) {
                 return 'The submission is missing a schedule for one or more event days.';
             }
 
@@ -106,6 +107,7 @@ class BookingService
                     'facility_ids' => $scheduleFacilityIds,
                     'equipment' => $schedule['equipment'] ?? [],
                     'equipment_others' => $schedule['equipment_others'] ?? [],
+                    'venue_equipment' => $schedule['venue_equipment'] ?? [],
                 ];
                 $facilityIds = array_merge($facilityIds, $scheduleFacilityIds);
                 $day->addDay();
@@ -139,6 +141,7 @@ class BookingService
                     'facility_ids' => $facilityIds,
                     'equipment' => $payload['equipment'] ?? [],
                     'equipment_others' => $payload['equipment_others'] ?? [],
+                    'venue_equipment' => $payload['venue_equipment'] ?? [],
                 ];
             }
         }
@@ -201,6 +204,9 @@ class BookingService
                     'equipment'          => $slot['equipment'],
                     'equipment_others'   => $slot['equipment_others'],
                 ];
+                if ($slot['venue_equipment']) {
+                    $details['venue_equipment'] = $slot['venue_equipment'];
+                }
                 if ($dayCount > 1) {
                     $details['multi_day'] = ['day' => $i + 1, 'of' => $dayCount];
                 }

@@ -14,7 +14,7 @@
                 <a class="nav-link" href="{{ route('home') }}#calendar">Schedule</a>
                 <a class="nav-link" href="{{ route('public.guest') }}">Guest access</a>
                 <a class="nav-link" href="{{ route('public.rates') }}">Venue rates</a>
-                <a class="nav-link" href="{{ route('home') }}#about">About</a>
+                <a class="nav-link" href="{{ route('home') }}#track">Track a request</a>
             </nav>
         </details>
         <div class="nav-actions">

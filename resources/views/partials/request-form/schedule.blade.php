@@ -1,10 +1,24 @@
 {{-- Request form step: calendar date picker (one day or several), start/end time, availability check.
      Needs $step and $minActivityDate; driven by partials.request-form.script. --}}
-<div class="pk-step">
+<div class="pk-step" data-request-flow-step="schedule">
     <span class="pk-step-num">{{ $step }}</span>
     <div>
         <h2>Schedule</h2>
         <p class="pk-step-intro">When the activity takes place.</p>
+        <fieldset class="request-flow-choice">
+            <legend class="pk-label">How would you like to choose?</legend>
+            <div class="request-flow-options">
+                <label class="pk-check">
+                    <input type="radio" name="request_flow" value="dates_first" @checked(old('request_flow', $defaultFlow ?? 'venue_first') === 'dates_first')>
+                    <span>Schedule first (advanced)</span>
+                </label>
+                <label class="pk-check">
+                    <input type="radio" name="request_flow" value="venue_first" @checked(old('request_flow', $defaultFlow ?? 'venue_first') === 'venue_first')>
+                    <span>Venues first (recommended)</span>
+                </label>
+            </div>
+            <p class="pk-help">Choose venues first to check availability for those venues as you select dates and times.</p>
+        </fieldset>
         <div class="dp-mode" role="group" aria-label="Event length">
             <button type="button" data-mode="single" aria-pressed="true">One day</button>
             <button type="button" data-mode="multi" aria-pressed="false">Several days</button>
@@ -21,7 +35,8 @@
                 <div class="dp-week" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
                 <div class="dp-grid" id="dp-grid" role="group" aria-label="Choose the date of activity"></div>
                 <ul class="dp-legend" aria-hidden="true">
-                    <li><i class="u-bg-slate-200"></i>Booked</li>
+                    <li><i class="dp-legend-booked"></i>Booked</li>
+                    <li><i class="u-bg-danger"></i>Selected venue booked</li>
                     <li><i class="u-bg-ink"></i>Selected</li>
                     <li><i class="u-ring-ink"></i>Today</li>
                     <li><i class="u-sw-unavailable"></i>Unavailable</li>
@@ -54,7 +69,8 @@
                     </div>
                 </div>
                 <section class="daily-schedules" id="daily-schedule-container" aria-label="Schedule for each event day" hidden>
-                    <p class="daily-schedules-intro">Set the venues, times and equipment separately for each day.</p>
+                    <p class="daily-schedules-intro" id="daily-schedules-intro" data-dates-first="Set up Day 1. The other days copy it automatically; use Edit this day for any day with different venues, times or equipment." data-venue-first="Set up Day 1. The other days copy its time and equipment automatically; use Edit this day for any day with a different schedule. The selected venues apply to every event day.">Set up Day 1. The other days copy it automatically; use <strong>Edit this day</strong> for any day with different venues, times or equipment.</p>
+                    @include('partials.request-form.venue-preview')
                     <div class="daily-schedule-list" id="daily-schedule-cards"></div>
                 </section>
                 <div id="time-availability" class="time-availability is-neutral" role="status" aria-live="polite" data-conflict="false">

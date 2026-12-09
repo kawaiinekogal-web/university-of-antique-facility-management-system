@@ -234,7 +234,13 @@ document.addEventListener('DOMContentLoaded', function () {
       </button>
       <div class="ua-tr-badge" id="ua-tr-badge" aria-hidden="true"></div>
       <p class="ua-tr-type" id="ua-tr-type"></p>
-      <p class="ua-tr-code" id="ua-tr-code"></p>
+      <div class="ua-tr-codebox">
+        <p class="ua-tr-code" id="ua-tr-code"></p>
+        <button type="button" class="ua-tr-copy" id="ua-tr-copy" aria-label="Copy ticket code">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>
+          <span>Copy</span>
+        </button>
+      </div>
       <h3 class="ua-tr-status" id="ua-tr-status"></h3>
       <span class="ua-tr-pill" id="ua-tr-pill"></span>
       <p class="ua-tr-msg" id="ua-tr-msg"></p>
@@ -369,12 +375,20 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     $('ua-tr-msg').textContent = message;
     const steps = $('ua-tr-steps');
-    const current = result.status === 'reserved'
-      ? 4
-      : { pending_payment: 2, payment_uploaded: 2, payment_verified: 3 }[result.payment_status];
-    steps.hidden = !(celebrate && current);
+    let current, stepLabels;
+    if (celebrate) {
+      current = result.status === 'reserved'
+        ? 4
+        : { pending_payment: 2, payment_uploaded: 2, payment_verified: 3 }[result.payment_status];
+      stepLabels = ['Submitted', 'Approved', result.payment_status === 'payment_uploaded' ? 'Verifying payment' : 'Payment', 'Reserved'];
+    } else if (kind === 'FM') {
+      // Still with GSU: show where the request is on the way to a reservation
+      current = { pending: 1, pending_payment: 2 }[result.status];
+      stepLabels = ['Submitted', 'GSU review', 'Payment', 'Reserved'];
+    }
+    steps.hidden = !current;
     if (!steps.hidden) {
-      steps.innerHTML = ['Submitted', 'Approved', result.payment_status === 'payment_uploaded' ? 'Verifying payment' : 'Payment', 'Reserved']
+      steps.innerHTML = stepLabels
         .map((label, i) => '<li class="' + (i < current ? 'is-done' : i === current ? 'is-now' : '') + '"' + (i === current ? ' aria-current="step"' : '') + '><span></span>' + label + '</li>')
         .join('');
     }
@@ -407,9 +421,25 @@ document.addEventListener('DOMContentLoaded', function () {
     dialog.querySelectorAll('.ua-tr-actions [data-kind]').forEach(el => { el.hidden = el.dataset.kind !== kind; });
     const dl = $('ua-tr-details');
     dl.innerHTML = '';
+    const rowIcons = {
+      Venue: '<path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+      Facility: '<path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+      Date: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+      Time: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      Sent: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      'Schedule by day': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 14h3M8 17h6"/>',
+      Purpose: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+      Subject: '<path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6"/>',
+      Payment: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>',
+      'Amount due': '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>',
+      'Venue fee': '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>',
+      'GSU note': '<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>'
+    };
     rows.forEach(function (r) {
       const div = document.createElement('div');
-      const dt = document.createElement('dt'); dt.textContent = r[0];
+      const dt = document.createElement('dt');
+      dt.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (rowIcons[r[0]] || '<circle cx="12" cy="12" r="3"/>') + '</svg>';
+      dt.append(r[0]);
       const dd = document.createElement('dd'); dd.textContent = r[1];
       div.append(dt, dd); dl.append(div);
     });
@@ -432,6 +462,18 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0; // autofocus on the bottom button would otherwise scroll the header out of view
   };
+
+  // Copy the ticket code so it can be pasted into a note or message
+  $('ua-tr-copy').addEventListener('click', function () {
+    const btn = this, label = btn.querySelector('span');
+    const code = $('ua-tr-code').textContent.trim();
+    if (!code || !navigator.clipboard) return;
+    navigator.clipboard.writeText(code).then(() => {
+      label.textContent = 'Copied';
+      btn.classList.add('is-copied');
+      setTimeout(() => { label.textContent = 'Copy'; btn.classList.remove('is-copied'); }, 1800);
+    });
+  });
 
   $('ua-tr-payment-form').addEventListener('submit', function (event) {
     event.preventDefault();

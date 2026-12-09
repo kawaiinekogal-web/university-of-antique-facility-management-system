@@ -22,7 +22,7 @@
                     <tr>
                         <th class="px-4 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">Type</th>
                         <th class="px-4 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">Name</th>
-                        <th class="px-4 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">Unit</th>
+                        <th class="px-4 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">College / organization</th>
                         <th class="px-4 py-2 text-left font-medium text-gray-500 uppercase tracking-wider">Active</th>
                         <th class="px-4 py-2"></th>
                     </tr>
@@ -32,7 +32,7 @@
                         <tr>
                             <td class="px-4 py-2">{{ ucfirst(str_replace('_', ' ', $s->type)) }}</td>
                             <td class="px-4 py-2">{{ $s->name }}</td>
-                            <td class="px-4 py-2">{{ $s->unit ?? '-' }}</td>
+                            <td class="px-4 py-2">{{ $s->college?->name ?? $s->organization?->name ?? $s->unit ?? '-' }}</td>
                             <td class="px-4 py-2">{{ $s->is_active ? 'Yes' : 'No' }}</td>
                             <td class="px-4 py-2 text-right space-x-2">
                                 <a href="{{ route('admin.signatories.edit', $s) }}" class="text-blue-600 hover:underline">Edit</a>

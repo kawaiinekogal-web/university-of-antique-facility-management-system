@@ -15,7 +15,7 @@
     ];
     $statusTone = fn ($s) => match ($s) {
         'pending'     => 'is-warn',
-        'reserved'    => 'is-info',
+        'reserved'    => 'is-final',
         'approved'    => 'is-good',
         'disapproved' => 'is-bad',
         'reservation_denied' => 'is-bad',
@@ -54,7 +54,7 @@
     </nav>
 
     <!-- Filter Form -->
-    <form method="GET" action="{{ route('admin.forms.facilities.index') }}" class="appr-filter">
+    <form method="GET" action="{{ route('admin.forms.facilities.index') }}" class="appr-filter" data-mobile-filters>
         @if ($currentStatus !== '')
             <input type="hidden" name="status" value="{{ $currentStatus }}">
         @endif
@@ -139,7 +139,7 @@
                                 <span class="pk-pill {{ $statusTone($submission->status) }}">{{ $statusLabel($submission->status) }}</span>
                                 @if ($submission->paymentLabel())<span class="appr-sub">{{ $submission->paymentLabel() }}</span>@endif
                             </td>
-                            <td class="pk-nowrap">{{ $submission->created_at?->format('Y-m-d H:i') ?? '-' }}</td>
+                            <td class="pk-nowrap">{{ $submission->created_at?->format('M j, Y · g:i A') ?? '-' }}</td>
                             <td>
                                 <a href="{{ route('admin.forms.facilities.show', $submission) }}" class="pk-row-link">
                                     View
