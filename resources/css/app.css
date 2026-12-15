@@ -3818,7 +3818,7 @@ textarea.pk-input { height: auto; min-height: 110px; padding: 10px 12px; line-he
 .eq-catalog-row .eqo-qty:disabled { opacity: .6; }
 .eq-catalog-row .eqo-qty::-webkit-inner-spin-button,
 .eq-catalog-row .eqo-qty::-webkit-outer-spin-button { opacity: 1; }
-.eqo-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 38px; gap: 8px; align-items: center; }
+.eqo-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 42px; gap: 8px; align-items: center; }
 .eqo-row .pk-input { margin: 0; background: #fff; }
 /* .eq-count is only there so the form summaries pick these up; undo the tile counter look */
 .eqo-row .eqo-qty {
@@ -3827,7 +3827,7 @@ textarea.pk-input { height: auto; min-height: 110px; padding: 10px 12px; line-he
 }
 .eqo-row .eqo-qty:focus { outline: 2px solid #0f172a; outline-offset: 0; border-radius: 10px; }
 .eqo-remove {
-    width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px;
+    width: 42px; height: 42px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px;
     border: 1px solid #E2E8F0; background: #fff; color: #64748B; cursor: pointer; transition: color .15s ease, border-color .15s ease, background .15s ease;
 }
 .eqo-remove svg { width: 16px; height: 16px; }
@@ -3839,7 +3839,7 @@ textarea.pk-input { height: auto; min-height: 110px; padding: 10px 12px; line-he
 [data-theme="dark"] .eq-catalog-row { color: #e7e7ea; }
 [data-theme="dark"] .eq-catalog-row .eqo-qty { border-color: #47464a; background: #09090b; color: #f4f4f5; }
 @media (max-width: 480px) {
-    .eqo-row { grid-template-columns: minmax(0, 1fr) 72px 38px; }
+    .eqo-row { grid-template-columns: minmax(0, 1fr) 72px 42px; }
 }
 /* Equipment cards follow the venue card: name left, count right, steppers along the bottom */
 .eq-tile { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 14px 16px; border-radius: 14px; border: 1px solid #E2E8F0; background: #fff; transition: border-color .18s ease, box-shadow .18s ease, background .18s ease; }
