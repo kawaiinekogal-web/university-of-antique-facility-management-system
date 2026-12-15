@@ -86,22 +86,25 @@ class FormController extends Controller
         $user = Auth::user();
 
         $notedName = $request->boolean('noted_signatory_na') ? $user->name : null;
+        $notedPosition = null;
         if (! $request->boolean('noted_signatory_na')) {
             $selectedSignatory = (string) $request->input('noted_signatory_id', '');
             if ($selectedSignatory === 'custom') {
                 $notedName = trim((string) $request->input('noted_signatory_custom', ''));
+                $notedPosition = trim((string) $request->input('noted_signatory_position', ''));
                 if ($notedName === '') {
                     return back()->withInput()->withErrors(['noted_signatory_custom' => 'Enter the signatory name, or mark this as not applicable.']);
                 }
             } else {
                 [$type, $id] = explode(':', $selectedSignatory, 2) + [null, null];
-                $signatory = $id && in_array($type, ['dean', 'program_head', 'president', 'adviser'], true)
+                $signatory = $id && in_array($type, ['dean', 'program_head'], true)
                     ? Signatory::where('type', $type)->forCollege($user->college_id, $user->college_name)->where('is_active', true)->find($id)
                     : null;
                 if (! $signatory) {
                     return back()->withInput()->withErrors(['noted_signatory_id' => "Choose an active signatory from your college's list, choose someone else, or mark this as not applicable."]);
                 }
                 $notedName = $signatory->name;
+                $notedPosition = $type === 'dean' ? 'Dean' : 'Program Head';
             }
         }
 
@@ -117,6 +120,7 @@ class FormController extends Controller
                 ? 'na'
                 : $request->input('noted_signatory_id');
             $payload['noted_signatory_name'] = $notedName;
+            $payload['noted_signatory_position'] = $notedPosition;
             $payload['noted_datetime']       = $notedDatetime;
             $submission->payload = $payload;
             $submission->save();

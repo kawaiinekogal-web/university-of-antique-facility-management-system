@@ -35,7 +35,7 @@ $equipmentIcons = [
                     <button type="button" data-preset='{"qty_monobloc":20,"qty_table":2,"qty_fan":2}'>Small meeting</button>
                     <button type="button" data-preset='{"qty_monobloc":100,"qty_table":4,"qty_rostrum":1,"qty_flag":1,"qty_sound":1}'>Seminar</button>
                     <button type="button" data-preset='{"qty_monobloc":300,"qty_table":10,"qty_fan":4,"qty_rostrum":1,"qty_flag":1,"qty_sound":1,"qty_led":1}'>Big program</button>
-                    <button type="button" data-preset='{}'>Clear</button>
+                    <button type="button" class="eq-quick-clear" data-preset='{}' aria-label="Clear all equipment quantities for this venue">Clear all</button>
                 </div>
                 <div class="eq-grid">
             @foreach($equipmentFields as $name => $label)

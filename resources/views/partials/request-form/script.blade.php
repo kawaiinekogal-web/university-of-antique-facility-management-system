@@ -15,6 +15,8 @@ function adjustQty(fieldId, delta) {
 
 const binaryEquipmentFields = new Set(['qty_flag', 'qty_sound', 'qty_led']);
 const binaryEquipmentValue = value => Number(value) > 0 ? '1' : '0';
+// Items requested one or two at a time: only the -/+ buttons, no -10/+10
+const fewEquipmentFields = new Set(['qty_rostrum']);
 const requestableEquipment = @json($requestableEquipment->map(fn ($item) => ['id' => (string) $item->id, 'name' => $item->name])->values());
 
 function buildVenueEquipmentPanel(template, venue, namePrefix, panelId, saved = {}) {
@@ -32,6 +34,12 @@ function buildVenueEquipmentPanel(template, venue, namePrefix, panelId, saved = 
         input.value = binaryEquipmentFields.has(field) ? binaryEquipmentValue(value) : value;
         const tile = input.closest('.eq-tile');
         tile.querySelector('.eq-name').htmlFor = input.id;
+        if (fewEquipmentFields.has(field)) {
+            tile.classList.add('is-few');
+            tile.querySelectorAll('[data-qty-delta]').forEach(button => {
+                if (Math.abs(Number(button.dataset.qtyDelta)) > 1) button.hidden = true;
+            });
+        }
         if (binaryEquipmentFields.has(field)) {
             tile.classList.add('is-binary');
             input.max = '1';
@@ -107,7 +115,10 @@ function buildVenueEquipmentPanel(template, venue, namePrefix, panelId, saved = 
         const presetButton = event.target.closest('[data-preset]');
         if (presetButton) {
             const preset = JSON.parse(presetButton.dataset.preset || '{}');
-            panel.querySelectorAll('[data-equipment-field]').forEach(input => {
+            const fields = panel.querySelectorAll('[data-equipment-field]');
+            if (!Object.keys(preset).length && [...fields].some(input => Number(input.value) > 0)
+                && !confirm('Clear all equipment quantities for this venue?')) return;
+            fields.forEach(input => {
                 input.value = preset[input.dataset.equipmentField] || 0;
                 input.dispatchEvent(new Event('input', { bubbles: true }));
             });
@@ -411,21 +422,20 @@ syncSingleVenueSelection();
     if (form && submitBtn) {
         const label = submitBtn.querySelector('span');
         const idleLabel = label.textContent;
+        const setBusy = (busy) => {
+            submitBtn.disabled = busy;
+            label.textContent = busy ? 'Submitting...' : idleLabel;
+            submitBtn.style.opacity = busy ? '.6' : '';
+            submitBtn.style.cursor = busy ? 'not-allowed' : '';
+        };
         form.addEventListener('submit', function(e) {
-            // Disable button and show loading state
-            submitBtn.disabled = true;
-            label.textContent = 'Submitting...';
-            submitBtn.style.opacity = '.6';
-            submitBtn.style.cursor = 'not-allowed';
-
-            // Re-enable after 5 seconds as fallback (in case of validation errors)
-            setTimeout(function() {
-                submitBtn.disabled = false;
-                label.textContent = idleLabel;
-                submitBtn.style.opacity = '';
-                submitBtn.style.cursor = '';
-            }, 5000);
+            setBusy(true);
+            // Stay locked until the page leaves (a timer let slow uploads be sent twice);
+            // unlock only if another handler cancelled this submit.
+            setTimeout(() => { if (e.defaultPrevented) setBusy(false); });
         });
+        // Coming back with the browser's Back button restores a locked button from cache
+        window.addEventListener('pageshow', (e) => { if (e.persisted) setBusy(false); });
     }
 
     const notedChoices = document.querySelectorAll('[name="noted_signatory_id"]');

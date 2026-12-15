@@ -18,7 +18,7 @@
         <div class="pk-hero-actions">
             <a href="{{ route('org.requests.facilities.index') }}" class="pk-btn-ghost">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
-                Back
+                My requests
             </a>
         </div>
     </section>
@@ -45,8 +45,8 @@
                     @include('partials.request-form.purpose', ['eventTypes' => $eventTypes, 'placeholder' => 'e.g., General assembly — Orientation for new members'])
 
                     <div class="pp-block">
-                        <p class="pp-title"><span class="pp-title-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>Who will note it? <span class="pk-req u-text-danger">*</span></p>
-                        <p class="pp-sub">Organization requests are normally noted by a college <strong>Dean</strong> or <strong>Program Head</strong>, even if you're the Governor or another officer. Choose a listed signatory, enter someone else, or mark not applicable to use your name.</p>
+                        <p class="pp-title"><span class="pp-title-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>Who will note it?</p>
+                        <p class="pp-sub">Organization requests are normally noted by a college <strong>Dean</strong> or <strong>Program Head</strong>, even if you're the Governor or another officer. Choose a saved signatory, enter someone else, or mark this as not applicable to use your name.</p>
                         <label class="pk-check u-mb-8">
                             <input type="checkbox" name="noted_signatory_na" id="noted-signatory-na" value="1" @checked(old('noted_signatory_na'))>
                             <span>Not applicable — use {{ auth()->user()->name }} as “Noted by”</span>
@@ -59,14 +59,19 @@
                             $legacyNoted = in_array($notedOld, ['dean', 'program_head'], true);
                             $manualNoted = $notedOld === 'custom' || $legacyNoted;
                         @endphp
-                        <div class="pk-field">
+                        <div class="pk-field" id="noted-select-field">
                             <label for="noted_signatory_id" class="pk-label">Choose a Dean or Program Head <span class="pk-req">*</span></label>
                             <select name="noted_signatory_id" id="noted_signatory_id" class="pk-input" required>
-                                <option value="" disabled @selected($notedOld === '')>Select a signatory</option>
-                                @foreach ($collegeSignatories as $signatory)
-                                    <option value="{{ $signatory->type }}:{{ $signatory->id }}" @selected($notedOld === $signatory->type . ':' . $signatory->id)>
-                                        {{ $signatory->name }} — {{ $signatory->type === 'dean' ? 'Dean' : 'Program Head' }}{{ $signatory->unit ? ' · ' . $signatory->unit : '' }}
-                                    </option>
+                                <option value="" disabled @selected($notedOld === '')>Choose a signatory or mark not applicable above</option>
+                                {{-- Grouped by college so requesters can find their own --}}
+                                @foreach ($collegeSignatories->groupBy(fn ($s) => $s->unit ?: 'Other') as $unit => $group)
+                                    <optgroup label="{{ $unit }}">
+                                        @foreach ($group as $signatory)
+                                            <option value="{{ $signatory->type }}:{{ $signatory->id }}" @selected($notedOld === $signatory->type . ':' . $signatory->id)>
+                                                {{ $signatory->name }} — {{ $signatory->type === 'dean' ? 'Dean' : 'Program Head' }}
+                                            </option>
+                                        @endforeach
+                                    </optgroup>
                                 @endforeach
                                 @if ($legacyNoted)
                                     <option value="{{ $notedOld }}" selected>{{ $notedOld === 'dean' ? 'Dean' : 'Program Head' }} (previous selection)</option>
@@ -95,7 +100,7 @@
 
             {{-- Submit --}}
             <div class="pk-form-actions">
-                <a href="{{ url()->previous() }}" class="pk-btn-outline">Cancel</a>
+                <a href="{{ route('org.requests.facilities.index') }}" class="pk-btn-outline">Cancel</a>
                 <button type="submit" id="submitBtn" class="pk-btn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>
                     <span>Submit Request</span>
@@ -127,7 +132,9 @@
         const disabled = notApplicable.checked;
 
         notedSelect.disabled = disabled;
-        customFields.hidden = !useCustomFields;
+        // Not applicable: hide the whole picker so nothing looks still required
+        document.getElementById('noted-select-field').hidden = disabled;
+        customFields.hidden = disabled || !useCustomFields;
         customName.disabled = disabled || !useCustomFields;
         customName.required = !disabled && useCustomFields;
         customPosition.disabled = disabled || !isCustom;

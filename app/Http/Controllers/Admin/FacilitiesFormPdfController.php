@@ -87,6 +87,11 @@ class FacilitiesFormPdfController extends Controller
         }
 
         $notedName = $payload['noted_signatory_name'] ?? '';
+        // The template has no position slot, so it follows the name ("N/A" means the requester noted it themselves)
+        $notedPosition = trim((string) ($payload['noted_signatory_position'] ?? ''));
+        if ($notedName !== '' && $notedPosition !== '' && $notedPosition !== 'N/A') {
+            $notedName .= ', ' . $notedPosition;
+        }
         $notedDatetime = $payload['noted_datetime'] ?? '';
         $approvedName = $payload['approved_head_name'] ?? 'GSU ORG HEAD';
         $approvedDatetime = $payload['approved_datetime'] ?? '';

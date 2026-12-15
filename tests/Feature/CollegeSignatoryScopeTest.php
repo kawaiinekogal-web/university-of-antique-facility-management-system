@@ -67,12 +67,20 @@ class CollegeSignatoryScopeTest extends TestCase
         $this->actingAs($user)->post('/college/requests/facilities', $this->request(''))
             ->assertSessionHasErrors('noted_signatory_id');
         $this->actingAs($user)->post('/college/requests/facilities', $this->request('custom'))
-            ->assertSessionHasErrors('noted_signatory_custom');
+            ->assertSessionHasErrors(['noted_signatory_custom', 'noted_signatory_position']);
         $this->assertFalse(FormSubmission::where('requester_id', $user->id)->exists());
 
         // Own college's dean: saved with that name
         $this->actingAs($user)->post('/college/requests/facilities', $this->request("dean:{$myDean->id}"))->assertSessionHasNoErrors();
-        $this->assertSame('Dr. Own Dean', FormSubmission::where('requester_id', $user->id)->latest('id')->firstOrFail()->payload['noted_signatory_name']);
+        $payload = FormSubmission::where('requester_id', $user->id)->latest('id')->firstOrFail()->payload;
+        $this->assertSame('Dr. Own Dean', $payload['noted_signatory_name']);
+        $this->assertSame('Dean', $payload['noted_signatory_position']);
+
+        // Someone else: name and typed position are both saved
+        $this->actingAs($user)->post('/college/requests/facilities', $this->request('custom') + ['noted_signatory_custom' => 'Ms. Typed Head', 'noted_signatory_position' => 'OIC Dean'])
+            ->assertSessionHasNoErrors();
+        $payload = FormSubmission::where('requester_id', $user->id)->latest('id')->firstOrFail()->payload;
+        $this->assertSame(['Ms. Typed Head', 'OIC Dean'], [$payload['noted_signatory_name'], $payload['noted_signatory_position']]);
         $notification = Notification::where('user_id', $facilityStaff->id)->where('type', 'form_pending_admin')->latest('id')->firstOrFail();
         $this->assertSame($user->name . ' from ' . $mine->name . ' submitted a new utilization request.', $notification->message);
 

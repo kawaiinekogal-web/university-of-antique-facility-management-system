@@ -22,7 +22,7 @@
             {{-- No top bar on this page: just a way back --}}
             <a href="{{ route('public.guest') }}" class="pk-btn-ghost" id="pr-back">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
-                Back
+                Exit form
             </a>
             <a href="{{ route('public.rates') }}" class="pk-btn-ghost">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
@@ -139,12 +139,12 @@
                         </div>
                     </div>
                     <div class="pk-field u-mt-14">
-                        <label class="pk-label" for="noted_signatory_custom">Noted by (Immediate Head) <span class="pk-req">*</span></label>
+                        <label class="pk-label" for="noted_signatory_custom">Who will note it? (your immediate head) <span class="pk-req">*</span></label>
                         {{-- Guests always name their own head; the server expects noted_signatory_id = custom --}}
                         <input type="hidden" name="noted_signatory_id" value="custom">
                         <label class="pk-check u-mb-8">
                             <input type="checkbox" name="noted_signatory_na" id="noted-signatory-na" value="1" @checked(old('noted_signatory_na'))>
-                            <span>Not applicable — use the requester's name</span>
+                            <span>Not applicable — use your name as “Noted by”</span>
                         </label>
                         <input type="text" name="noted_signatory_custom" id="noted_signatory_custom" required class="pk-input" autocomplete="name" value="{{ old('noted_signatory_custom') }}" placeholder="Full name" @error('noted_signatory_custom') aria-invalid="true" @enderror>
                         @error('noted_signatory_custom')<p class="pr-err">{{ $message }}</p>@enderror

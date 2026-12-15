@@ -9,12 +9,12 @@
             <legend class="pk-label">How would you like to choose?</legend>
             <div class="request-flow-options">
                 <label class="pk-check">
-                    <input type="radio" name="request_flow" value="dates_first" @checked(old('request_flow', $defaultFlow ?? 'venue_first') === 'dates_first')>
-                    <span>Schedule first (advanced)</span>
-                </label>
-                <label class="pk-check">
                     <input type="radio" name="request_flow" value="venue_first" @checked(old('request_flow', $defaultFlow ?? 'venue_first') === 'venue_first')>
                     <span>Venues first (recommended)</span>
+                </label>
+                <label class="pk-check">
+                    <input type="radio" name="request_flow" value="dates_first" @checked(old('request_flow', $defaultFlow ?? 'venue_first') === 'dates_first')>
+                    <span>Schedule first (advanced)</span>
                 </label>
             </div>
             <p class="pk-help">Choose venues first to check availability for those venues as you select dates and times.</p>

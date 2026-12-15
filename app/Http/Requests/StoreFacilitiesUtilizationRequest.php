@@ -223,6 +223,14 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
                 'string',
                 'max:255',
             ],
+            'noted_signatory_position' => [
+                Rule::requiredIf(fn () => $this->routeIs('college.requests.facilities.store')
+                    && ! $this->boolean('noted_signatory_na')
+                    && $this->input('noted_signatory_id') === 'custom'),
+                'nullable',
+                'string',
+                'max:120',
+            ],
             'noted_signatory_na' => 'nullable|boolean',
 
             // Receipt and supporting documents
@@ -510,7 +518,7 @@ class StoreFacilitiesUtilizationRequest extends FormRequest
             'attachments.*' => 'supporting file',
             'facility_ids' => 'venue', 'facility_ids.*' => 'venue', 'number_of_persons' => 'number of persons',
             'city_municipality' => 'city/municipality', 'street_address' => 'street address',
-            'noted_signatory_id' => 'noted by', 'noted_signatory_custom' => 'noted by name',
+            'noted_signatory_id' => 'noted by', 'noted_signatory_custom' => 'noted by name', 'noted_signatory_position' => 'noted by position',
             'other_equipment.*.name' => 'other equipment name', 'other_equipment.*.qty' => 'other equipment quantity',
             'daily_schedules.*.date' => 'schedule date',
             'daily_schedules.*.start_time' => 'daily start time',

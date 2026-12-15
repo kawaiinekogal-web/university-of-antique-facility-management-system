@@ -5,7 +5,7 @@
 @php
     $minActivityDate = now()->addDays(30)->toDateString(); // same rule as StoreFacilitiesUtilizationRequest
     $signatoryCards = collect();
-    foreach ([['deans', 'dean', 'Dean'], ['programHeads', 'program_head', 'Program Head'], ['presidents', 'president', 'President'], ['advisers', 'adviser', 'Adviser']] as [$var, $prefix, $role]) {
+    foreach ([['deans', 'dean', 'Dean'], ['programHeads', 'program_head', 'Program Head']] as [$var, $prefix, $role]) {
         foreach (($$var ?? []) as $sig) {
             $signatoryCards->push(['value' => $prefix . ':' . $sig->id, 'name' => $sig->name, 'role' => $role, 'unit' => $sig->unit]);
         }
@@ -23,7 +23,7 @@
         <div class="pk-hero-actions">
             <a href="{{ route('college.requests.index') }}" class="pk-btn-ghost">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
-                Back
+                My requests
             </a>
         </div>
     </section>
@@ -64,7 +64,7 @@
                             <input type="checkbox" name="noted_signatory_na" id="noted-signatory-na" value="1" @checked(old('noted_signatory_na'))>
                             <span>Not applicable — use {{ auth()->user()->name }} as “Noted by”</span>
                         </label>
-                        <div class="pk-field">
+                        <div class="pk-field" id="noted-select-field">
                             <label for="noted_signatory_id" class="pk-label">Choose a signatory <span class="pk-req">*</span></label>
                             <select name="noted_signatory_id" id="noted_signatory_id" class="pk-input" required>
                                 <option value="" disabled @selected($notedOld === '')>Choose a signatory or mark not applicable above</option>
@@ -77,14 +77,21 @@
                                     @endphp
                                     <option value="{{ $card['value'] }}" @selected($notedOld === $card['value'])>{{ $optionLabel }}</option>
                                 @endforeach
-                                <option value="custom" @selected($notedOld === 'custom')>Someone else (enter name)</option>
+                                <option value="custom" @selected($notedOld === 'custom')>Someone else (enter position and name)</option>
                             </select>
                             @error('noted_signatory_id')<p class="pk-error sg-error">{{ $message }}</p>@enderror
                         </div>
-                        <div class="pk-field" id="noted-custom-field" @if ($notedOld !== 'custom') hidden @endif>
-                            <label for="noted_signatory_custom" class="pk-label">Signatory name <span class="pk-req">*</span></label>
-                            <input type="text" name="noted_signatory_custom" id="noted_signatory_custom" class="pk-input" data-noted-for="custom" maxlength="255" autocomplete="name" placeholder="Type their name" value="{{ old('noted_signatory_custom') }}" @if ($notedOld !== 'custom') disabled @endif>
-                            @error('noted_signatory_custom')<p class="pk-error">{{ $message }}</p>@enderror
+                        <div id="noted-custom-field" class="sg-type--pair" @if ($notedOld !== 'custom') hidden @endif>
+                            <div class="pk-field">
+                                <label for="noted_signatory_position" class="pk-label">Position <span class="pk-req">*</span></label>
+                                <input type="text" name="noted_signatory_position" id="noted_signatory_position" class="pk-input" data-noted-for="custom" maxlength="120" autocomplete="organization-title" placeholder="e.g. OIC Dean" value="{{ old('noted_signatory_position') }}" @if ($notedOld !== 'custom') disabled @endif>
+                                @error('noted_signatory_position')<p class="pk-error">{{ $message }}</p>@enderror
+                            </div>
+                            <div class="pk-field">
+                                <label for="noted_signatory_custom" class="pk-label">Name <span class="pk-req">*</span></label>
+                                <input type="text" name="noted_signatory_custom" id="noted_signatory_custom" class="pk-input" data-noted-for="custom" maxlength="255" autocomplete="name" placeholder="Their name" value="{{ old('noted_signatory_custom') }}" @if ($notedOld !== 'custom') disabled @endif>
+                                @error('noted_signatory_custom')<p class="pk-error">{{ $message }}</p>@enderror
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -94,7 +101,7 @@
 
             {{-- Submit --}}
             <div class="pk-form-actions">
-                <a href="{{ url()->previous() }}" class="pk-btn-outline">Cancel</a>
+                <a href="{{ route('college.requests.index') }}" class="pk-btn-outline">Cancel</a>
                 <button type="submit" id="submitBtn" class="pk-btn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>
                     <span>Submit Request</span>
@@ -115,15 +122,21 @@
     const select = document.getElementById('noted_signatory_id');
     const customField = document.getElementById('noted-custom-field');
     const customName = document.getElementById('noted_signatory_custom');
+    const customPosition = document.getElementById('noted_signatory_position');
     const notApplicable = document.getElementById('noted-signatory-na');
-    if (!select || !customField || !customName) return;
+    if (!select || !customField || !customName || !customPosition) return;
 
     function syncNotedSelection() {
+        const na = !!notApplicable?.checked;
         const isCustom = select.value === 'custom';
-        customField.hidden = !isCustom;
-        customName.disabled = !isCustom || !!notApplicable?.checked;
-        customName.required = isCustom && !notApplicable?.checked;
-        select.disabled = !!notApplicable?.checked;
+        // Not applicable: hide the whole picker so nothing looks still required
+        document.getElementById('noted-select-field').hidden = na;
+        customField.hidden = na || !isCustom;
+        [customName, customPosition].forEach(field => {
+            field.disabled = na || !isCustom;
+            field.required = !na && isCustom;
+        });
+        select.disabled = na;
     }
 
     select.addEventListener('change', syncNotedSelection);
