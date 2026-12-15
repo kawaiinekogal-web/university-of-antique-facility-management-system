@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreUserRequest;
+use App\Jobs\SendInitialAccountAccessLinks;
 use App\Models\Booking;
 use App\Models\College;
 use App\Models\FormSubmission;
@@ -117,7 +118,7 @@ class UserController extends Controller
 
             return User::create($data);
         });
-        app(InitialAccountAccessService::class)->sendSetupLinks($user);
+        SendInitialAccountAccessLinks::dispatchAfterResponse($user->id);
 
         return redirect()->route('admin.users.index')
             ->with('status', $user->role === 'guest'
