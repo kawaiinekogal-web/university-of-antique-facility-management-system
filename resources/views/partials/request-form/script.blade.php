@@ -44,12 +44,23 @@ function buildVenueEquipmentPanel(template, venue, namePrefix, panelId, saved = 
             tile.classList.add('is-binary');
             input.max = '1';
             input.required = true;
-            const status = tile.querySelector('[data-equipment-unit]');
+            // On/off items: one toggle button instead of -/+ (the hidden number input still submits 0 or 1)
+            tile.querySelectorAll('[data-qty-delta]').forEach(button => { button.hidden = true; });
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'eq-toggle';
+            toggle.setAttribute('aria-label', input.dataset.label);
+            tile.querySelector('.eq-ctrl').append(toggle);
             const updateStatus = () => {
-                status.textContent = input.value === '1' ? 'Applied' : input.value === '0' ? 'Not applied' : 'Choose 0 or 1';
+                const on = input.value === '1';
+                toggle.setAttribute('aria-pressed', String(on));
+                toggle.innerHTML = on
+                    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Applied'
+                    : 'Apply';
             };
-            tile.querySelectorAll('[data-qty-delta]').forEach(button => {
-                if (Math.abs(Number(button.dataset.qtyDelta)) > 1) button.hidden = true;
+            toggle.addEventListener('click', () => {
+                input.value = input.value === '1' ? '0' : '1';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
             });
             input.addEventListener('input', () => {
                 if (input.value !== '') input.value = binaryEquipmentValue(input.value);

@@ -3780,10 +3780,15 @@ textarea.pk-input { height: auto; min-height: 110px; padding: 10px 12px; line-he
 .eq-venue-empty { margin: 0; padding: 14px; border: 1px dashed #CBD5E1; border-radius: 12px; color: #64748B; font-size: 13px; text-align: center; }
 .eqo-empty { margin-bottom: 0; }
 .eqo-empty[hidden] { display: none; }
-.eq-tile.is-binary .eq-qty { min-width: 78px; }
-.eq-tile.is-binary .eq-count { color: transparent; -webkit-text-fill-color: transparent; caret-color: transparent; }
-.eq-tile.is-binary .eq-unit { max-width: 78px; white-space: normal; line-height: 1.2; text-align: right; overflow-wrap: anywhere; }
-.eq-tile.is-binary .eq-ctrl, .eq-tile.is-few .eq-ctrl { grid-template-columns: 34px 34px; justify-content: center; }
+/* On/off items (flag, sound, LED wall): the toggle button shows the state, so the count is hidden */
+.eq-tile.is-binary .eq-qty { display: none; }
+.eq-tile.is-binary .eq-ctrl { grid-template-columns: 1fr; }
+.eq-toggle { height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px dashed #CBD5E1; border-radius: 9px; background: #fff; color: #475569; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: background .15s ease, color .15s ease, border-color .15s ease; }
+.eq-toggle:hover { border-color: #0f172a; color: #0f172a; }
+.eq-toggle[aria-pressed="true"] { border: 1px solid #0f172a; background: #0f172a; color: #fff; }
+.eq-toggle svg { width: 16px; height: 16px; }
+.eq-toggle:focus-visible { outline: 2px solid #0f172a; outline-offset: 1px; }
+.eq-tile.is-few .eq-ctrl { grid-template-columns: 34px 34px; justify-content: center; }
 .eq-tile.is-binary .eq-ctrl button[hidden], .eq-tile.is-few .eq-ctrl button[hidden] { display: none; }
 /* "Clear all" is not a preset: pushed to the far end, dashed and without fill so it isn't tapped by mistake */
 .eq-quick .eq-quick-clear { margin-left: auto; border-style: dashed; background: transparent; }
